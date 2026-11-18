@@ -197,6 +197,16 @@ export interface UploadMediaResponse {
   };
 }
 
+export interface MediaUploadUrlResponse {
+  message: string;
+  data: {
+    uploadUrl: string;
+    key: string;
+    contentType: string;
+    expiresIn: number;
+  };
+}
+
 export const adminApi = api.injectEndpoints({
   endpoints: (builder) => ({
     adminLogin: builder.mutation<AdminLoginResponse, AdminLoginRequest>({
@@ -399,6 +409,30 @@ export const adminApi = api.injectEndpoints({
       }),
     }),
 
+    // Direct browser -> S3 upload, step 1: get a presigned PUT URL.
+    getQuestionMediaUploadUrl: builder.mutation<
+      MediaUploadUrlResponse,
+      { fileName: string; mimeType: string; size: number }
+    >({
+      query: (body) => ({
+        url: "/questions/upload-url",
+        method: "POST",
+        body,
+      }),
+    }),
+
+    // Step 3 (after the browser PUTs the file to S3): record it, get the media item.
+    completeQuestionMediaUpload: builder.mutation<
+      UploadMediaResponse,
+      { key: string; originalName: string }
+    >({
+      query: (body) => ({
+        url: "/questions/upload-complete",
+        method: "POST",
+        body,
+      }),
+    }),
+
     bulkCopyQuestions: builder.mutation<
       { message: string; data: { questions: QuestionBankItem[] } },
       { questionIds: string[]; targetFolder: string }
@@ -472,6 +506,8 @@ export const {
   useRenameQuestionFolderMutation,
   useDeleteQuestionFolderMutation,
   useUploadQuestionMediaMutation,
+  useGetQuestionMediaUploadUrlMutation,
+  useCompleteQuestionMediaUploadMutation,
   useBulkCopyQuestionsMutation,
   useBulkMoveQuestionsMutation,
   useUpdateTeamMutation,

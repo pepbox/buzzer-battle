@@ -121,12 +121,25 @@ const MediaUploadField: React.FC<MediaUploadFieldProps> = ({
                 isUploading: isCurrentlyUploading,
               })}
 
-              {isCurrentlyUploading && (
-                <LinearProgress
-                  variant="indeterminate"
-                  sx={{ borderRadius: 999, minWidth: 120 }}
-                />
-              )}
+              {isCurrentlyUploading &&
+                (typeof media.uploadProgress === "number" &&
+                media.uploadProgress > 0 ? (
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <LinearProgress
+                      variant="determinate"
+                      value={media.uploadProgress}
+                      sx={{ borderRadius: 999, minWidth: 120, flex: 1 }}
+                    />
+                    <Typography variant="caption" color="text.secondary">
+                      {media.uploadProgress}%
+                    </Typography>
+                  </Box>
+                ) : (
+                  <LinearProgress
+                    variant="indeterminate"
+                    sx={{ borderRadius: 999, minWidth: 120 }}
+                  />
+                ))}
             </Box>
           );
         })}

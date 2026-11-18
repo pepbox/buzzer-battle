@@ -67,6 +67,8 @@ export interface QuestionMediaItem {
   clientId?: string;
   previewUrl?: string;
   uploadStatus?: "uploading" | "uploaded";
+  /** 0-100 while uploading, when the upload reports progress. */
+  uploadProgress?: number;
 }
 
 export interface QuestionBankItem {

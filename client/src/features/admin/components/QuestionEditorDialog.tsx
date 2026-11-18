@@ -25,8 +25,13 @@ import {
   useCreateQuestionFolderMutation,
   useCreateQuestionMutation,
   useUpdateQuestionMutation,
-  useUploadQuestionMediaMutation,
+  useGetQuestionMediaUploadUrlMutation,
+  useCompleteQuestionMediaUploadMutation,
 } from "../services/admin.Api";
+import {
+  DirectUploadError,
+  putFileToPresignedUrl,
+} from "../utils/directUpload";
 import MediaUploadField from "./MediaUploadField";
 import { QuestionMediaItem } from "../types/interfaces";
 import { buildLinkedMediaItem } from "../utils/questionPayload";
@@ -84,7 +89,36 @@ const sanitizeMediaItems = (
 ): QuestionMediaItem[] =>
   mediaItems
     .filter((media) => media.uploadStatus !== "uploading")
-    .map(({ clientId, previewUrl, uploadStatus, ...media }) => media);
+    .map(
+      ({ clientId, previewUrl, uploadStatus, uploadProgress, ...media }) =>
+        media,
+    );
+
+// Must match MAX_QUESTION_MEDIA_BYTES on the server (questions/mediaUpload.ts).
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+// Some browsers/OSes give certain files an empty File.type; fall back to the extension.
+const EXTENSION_CONTENT_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
+};
+
+const resolveUploadContentType = (file: File): string | null => {
+  if (file.type) return file.type;
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return EXTENSION_CONTENT_TYPES[ext] ?? null;
+};
 
 const revokePreviewUrl = (media?: QuestionMediaItem | null) => {
   if (media?.previewUrl?.startsWith("blob:")) {
@@ -153,7 +187,8 @@ const QuestionEditorDialog: React.FC<QuestionEditorDialogProps> = ({
     useUpdateQuestionMutation();
   const [createFolder, { isLoading: isCreatingFolder }] =
     useCreateQuestionFolderMutation();
-  const [uploadMedia] = useUploadQuestionMediaMutation();
+  const [getUploadUrl] = useGetQuestionMediaUploadUrlMutation();
+  const [completeUpload] = useCompleteQuestionMediaUploadMutation();
 
   const removedUploadIdsRef = useRef<Set<string>>(new Set());
   const previousMediaRef = useRef<{
@@ -324,21 +359,27 @@ const QuestionEditorDialog: React.FC<QuestionEditorDialogProps> = ({
   };
 
   const handleUpload = async (file: File, target: "question" | "answer" | "hint") => {
-    // Matches the server limit on POST /questions/upload.
-    const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
     if (file.size > MAX_UPLOAD_BYTES) {
-      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       setSubmitError(
         `"${file.name}" is ${sizeMb} MB. The maximum upload size is 100 MB.`,
       );
       return;
     }
 
+    const contentType = resolveUploadContentType(file);
+    if (!contentType) {
+      setSubmitError(
+        `"${file.name}" is not a supported file type. Use an image, video or audio file.`,
+      );
+      return;
+    }
+
     const clientId = toClientId();
     const previewUrl =
-      file.type.startsWith("image/") ||
-      file.type.startsWith("video/") ||
-      file.type.startsWith("audio/")
+      contentType.startsWith("image/") ||
+      contentType.startsWith("video/") ||
+      contentType.startsWith("audio/")
         ? URL.createObjectURL(file)
         : undefined;
 
@@ -346,19 +387,55 @@ const QuestionEditorDialog: React.FC<QuestionEditorDialogProps> = ({
       clientId,
       type: deriveMediaType(file),
       name: file.name,
-      mimeType: file.type,
+      mimeType: contentType,
       previewUrl,
       uploadStatus: "uploading",
+      uploadProgress: 0,
     };
 
     updateCollection(target, (items) => [...items, placeholder]);
     setSubmitError(null);
 
-    const formData = new FormData();
-    formData.append("file", file);
+    const setProgress = (percent: number) =>
+      updateCollection(target, (items) =>
+        items.map((item) =>
+          item.clientId === clientId ? { ...item, uploadProgress: percent } : item,
+        ),
+      );
+    const dropPlaceholder = () => {
+      updateCollection(target, (items) =>
+        items.filter((item) => item.clientId !== clientId),
+      );
+      revokePreviewUrl(placeholder);
+    };
 
     try {
-      const response = await uploadMedia(formData).unwrap();
+      // 1. Ask the API for a presigned S3 URL. 2. PUT the file straight to S3
+      // (never through the API, whose host caps request bodies at 32 MiB).
+      // 3. Tell the API it's there; it verifies the object and returns the media item.
+      const { data: uploadTarget } = await getUploadUrl({
+        fileName: file.name,
+        mimeType: contentType,
+        size: file.size,
+      }).unwrap();
+
+      await putFileToPresignedUrl(
+        uploadTarget.uploadUrl,
+        file,
+        uploadTarget.contentType,
+        setProgress,
+      );
+
+      if (removedUploadIdsRef.current.has(clientId)) {
+        // Admin removed it while uploading: don't register it.
+        dropPlaceholder();
+        return;
+      }
+
+      const response = await completeUpload({
+        key: uploadTarget.key,
+        originalName: file.name,
+      }).unwrap();
       const uploadedMedia = response.data.media;
 
       updateCollection(target, (items) => {
@@ -378,20 +455,16 @@ const QuestionEditorDialog: React.FC<QuestionEditorDialogProps> = ({
         );
       });
     } catch (error: any) {
-      updateCollection(target, (items) =>
-        items.filter((item) => item.clientId !== clientId),
-      );
-      revokePreviewUrl(placeholder);
-      // A 413 from the reverse proxy carries no CORS headers, so the browser
-      // usually reports it as a network error (FETCH_ERROR) rather than 413.
-      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-      if (error?.status === 413) {
+      dropPlaceholder();
+      if (error instanceof DirectUploadError) {
+        setSubmitError(`Upload of "${file.name}" (${sizeMb} MB) failed. ${error.message}`);
+      } else if (error?.status === 413) {
         setSubmitError(
-          `Upload failed: "${file.name}" (${sizeMb} MB) is too large for the server.`,
+          `"${file.name}" (${sizeMb} MB) is too large. The maximum upload size is 100 MB.`,
         );
       } else if (error?.status === "FETCH_ERROR") {
         setSubmitError(
-          `Upload of "${file.name}" (${sizeMb} MB) failed. Check your connection; if it keeps failing, the server may be rejecting files this large.`,
+          `Upload of "${file.name}" failed: could not reach the server. Check your connection and try again.`,
         );
       } else {
         setSubmitError(error?.data?.message || "Failed to upload media");

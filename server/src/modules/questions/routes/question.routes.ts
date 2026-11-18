@@ -13,6 +13,8 @@ import {
   uploadQuestionMedia,
   bulkCopyQuestions,
   bulkMoveQuestions,
+  createQuestionMediaUploadUrl,
+  completeQuestionMediaUpload,
 } from "../controllers/question.controller";
 import {
   authenticateUser,
@@ -20,10 +22,10 @@ import {
 } from "../../../middlewares/authMiddleware";
 import { uploadMiddleware } from "../../../services/fileUpload/middleware";
 
-// Max size of one question media upload. The reverse proxy in front of the API
-// (nginx client_max_body_size) must allow at least this much, or it answers 413
-// itself without CORS headers and the browser reports a CORS error.
-const MAX_QUESTION_MEDIA_BYTES = 100 * 1024 * 1024; // 100 MB
+import {
+  ALLOWED_QUESTION_MEDIA_TYPES,
+  MAX_QUESTION_MEDIA_BYTES,
+} from "../mediaUpload";
 
 const router = express.Router();
 
@@ -82,6 +84,22 @@ router.delete(
   deleteQuestion,
 );
 
+// Direct browser -> S3 upload (preferred; works for files up to MAX_QUESTION_MEDIA_BYTES).
+router.post(
+  "/upload-url",
+  authenticateUser,
+  authorizeRoles("ADMIN"),
+  createQuestionMediaUploadUrl,
+);
+router.post(
+  "/upload-complete",
+  authenticateUser,
+  authorizeRoles("ADMIN"),
+  completeQuestionMediaUpload,
+);
+
+// Legacy multipart upload through the API. On Cloud Run the request body is capped
+// at 32 MiB by the platform, so large files must use /upload-url instead.
 router.post(
   "/upload",
   authenticateUser,
@@ -90,22 +108,7 @@ router.post(
     folder: "question-media",
     maxFileSize: MAX_QUESTION_MEDIA_BYTES,
     maxFiles: 1,
-    allowedMimeTypes: [
-      "image/jpeg",
-      "image/png",
-      "image/gif",
-      "image/webp",
-      "video/mp4",
-      "video/webm",
-      "video/quicktime",
-      "audio/mpeg",
-      "audio/mp3",
-      "audio/wav",
-      "audio/x-wav",
-      "audio/ogg",
-      "audio/mp4",
-      "audio/x-m4a",
-    ],
+    allowedMimeTypes: ALLOWED_QUESTION_MEDIA_TYPES,
   }),
   uploadQuestionMedia,
 );

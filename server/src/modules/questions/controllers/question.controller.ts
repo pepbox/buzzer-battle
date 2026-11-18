@@ -21,6 +21,21 @@ import { SessionEmitters } from "../../../services/socket/sessionEmitters";
 import { Events } from "../../../services/socket/enums/Events";
 import { timerManager } from "../../../services/timerManager";
 import FileService from "../../files/services/fileService";
+import {
+  MAX_QUESTION_MEDIA_BYTES,
+  QUESTION_MEDIA_URL_TTL_SECONDS,
+  buildQuestionMediaKey,
+  isAllowedQuestionMediaType,
+  isQuestionMediaKey,
+  mediaTypeForMime,
+} from "../mediaUpload";
+import {
+  deleteFromS3,
+  generatePresignedPutUrl,
+  getFileMetadata,
+  getPublicUrl,
+} from "../../../services/fileUpload/s3Utils";
+import { s3Config } from "../../../services/fileUpload/config";
 
 const questionService = new QuestionService();
 const gameStateService = new GameStateService();
@@ -496,15 +511,7 @@ export const uploadQuestionMedia = async (
       etag: req.file.etag || "",
     });
 
-    const mediaType = req.file.mimetype.startsWith("image/")
-      ? req.file.mimetype === "image/gif"
-        ? "gif"
-        : "image"
-      : req.file.mimetype.startsWith("video/")
-        ? "video"
-        : req.file.mimetype.startsWith("audio/")
-          ? "audio"
-          : "file";
+    const mediaType = mediaTypeForMime(req.file.mimetype);
 
     res.status(201).json({
       message: "Media uploaded successfully.",
@@ -521,6 +528,143 @@ export const uploadQuestionMedia = async (
   } catch (error) {
     console.error("Error uploading media:", error);
     next(new AppError("Failed to upload media.", 500));
+  }
+};
+
+const MAX_MB = Math.round(MAX_QUESTION_MEDIA_BYTES / (1024 * 1024));
+
+/**
+ * Step 1 of a direct-to-S3 upload: issue a presigned PUT URL.
+ * POST /api/v1/questions/upload-url
+ * Body: { fileName: string, mimeType: string, size: number }
+ */
+export const createQuestionMediaUploadUrl = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { fileName, mimeType, size } = req.body ?? {};
+
+    if (typeof fileName !== "string" || fileName.trim().length === 0) {
+      return next(new AppError("fileName is required.", 400));
+    }
+    if (!isAllowedQuestionMediaType(mimeType)) {
+      return next(
+        new AppError(
+          `File type ${mimeType || "(unknown)"} is not allowed. Use an image (JPEG, PNG, GIF, WebP), video (MP4, WebM, MOV) or audio file (MP3, WAV, OGG, M4A).`,
+          400,
+        ),
+      );
+    }
+    const sizeNum = Number(size);
+    if (!Number.isFinite(sizeNum) || sizeNum <= 0) {
+      return next(new AppError("size must be a positive number of bytes.", 400));
+    }
+    if (sizeNum > MAX_QUESTION_MEDIA_BYTES) {
+      return next(
+        new AppError(`File is too large. The maximum upload size is ${MAX_MB} MB.`, 413),
+      );
+    }
+
+    const key = buildQuestionMediaKey(fileName.trim());
+    const uploadUrl = await generatePresignedPutUrl(
+      key,
+      mimeType,
+      QUESTION_MEDIA_URL_TTL_SECONDS,
+    );
+
+    res.status(200).json({
+      message: "Upload URL created.",
+      data: {
+        uploadUrl,
+        key,
+        // The browser sends this Content-Type on the PUT; upload-complete re-checks it.
+        contentType: mimeType,
+        expiresIn: QUESTION_MEDIA_URL_TTL_SECONDS,
+      },
+    });
+  } catch (error) {
+    console.error("Error creating media upload URL:", error);
+    next(new AppError("Failed to prepare upload.", 500));
+  }
+};
+
+/**
+ * Step 2 of a direct-to-S3 upload: confirm the object landed and record it.
+ * POST /api/v1/questions/upload-complete
+ * Body: { key: string, originalName: string }
+ * Returns the same media shape as POST /questions/upload.
+ */
+export const completeQuestionMediaUpload = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const { key, originalName } = req.body ?? {};
+
+    if (!isQuestionMediaKey(key)) {
+      return next(new AppError("Invalid upload key.", 400));
+    }
+    const name =
+      typeof originalName === "string" && originalName.trim()
+        ? originalName.trim().slice(0, 255)
+        : key.slice(key.lastIndexOf("/") + 1);
+
+    let head: any;
+    try {
+      head = await getFileMetadata(key);
+    } catch (error: any) {
+      if (error?.name === "NotFound" || error?.$metadata?.httpStatusCode === 404) {
+        return next(
+          new AppError("Uploaded file not found. Please upload it again.", 400),
+        );
+      }
+      throw error;
+    }
+
+    const contentLength = Number(head?.ContentLength ?? 0);
+    const contentType = String(head?.ContentType ?? "");
+
+    // A presigned PUT can't cap the size itself, so enforce it here.
+    if (contentLength > MAX_QUESTION_MEDIA_BYTES) {
+      await deleteFromS3(key).catch(() => undefined);
+      return next(
+        new AppError(`File is too large. The maximum upload size is ${MAX_MB} MB.`, 413),
+      );
+    }
+    if (!isAllowedQuestionMediaType(contentType)) {
+      await deleteFromS3(key).catch(() => undefined);
+      return next(new AppError(`File type ${contentType || "(unknown)"} is not allowed.`, 400));
+    }
+
+    const location = getPublicUrl(key);
+    const savedFile = await FileService.uploadFile({
+      originalName: name,
+      fileName: key,
+      size: contentLength,
+      mimetype: contentType,
+      location,
+      bucket: s3Config.bucket,
+      etag: String(head?.ETag ?? "").replace(/"/g, ""),
+    });
+
+    res.status(201).json({
+      message: "Media uploaded successfully.",
+      data: {
+        media: {
+          type: mediaTypeForMime(contentType),
+          url: location,
+          mimeType: contentType,
+          name,
+          fileId: savedFile._id,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Error completing media upload:", error);
+    next(new AppError("Failed to save uploaded media.", 500));
   }
 };
 

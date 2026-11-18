@@ -10,7 +10,7 @@ import {
   HeadObjectCommandInput
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { s3Client } from './s3Client';
+import { s3Client, s3PresignClient } from './s3Client';
 import { s3Config } from './config';
 
 export async function uploadToS3(
@@ -73,6 +73,24 @@ export async function generateSignedUrl(
       });
 
   return await getSignedUrl(s3Client, command, { expiresIn });
+}
+
+/**
+ * Presigned PUT URL for a direct browser upload. The browser should send this
+ * same Content-Type header; S3 stores whatever it sends, and upload-complete
+ * re-checks the stored type.
+ */
+export async function generatePresignedPutUrl(
+  key: string,
+  contentType: string,
+  expiresIn: number,
+): Promise<string> {
+  const command = new PutObjectCommand({
+    Bucket: s3Config.bucket,
+    Key: key,
+    ContentType: contentType,
+  });
+  return await getSignedUrl(s3PresignClient, command, { expiresIn });
 }
 
 export async function checkFileExists(key: string): Promise<boolean> {
