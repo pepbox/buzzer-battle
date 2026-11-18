@@ -324,6 +324,16 @@ const QuestionEditorDialog: React.FC<QuestionEditorDialogProps> = ({
   };
 
   const handleUpload = async (file: File, target: "question" | "answer" | "hint") => {
+    // Matches the server limit on POST /questions/upload.
+    const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      setSubmitError(
+        `"${file.name}" is ${sizeMb} MB. The maximum upload size is 100 MB.`,
+      );
+      return;
+    }
+
     const clientId = toClientId();
     const previewUrl =
       file.type.startsWith("image/") ||
@@ -372,7 +382,20 @@ const QuestionEditorDialog: React.FC<QuestionEditorDialogProps> = ({
         items.filter((item) => item.clientId !== clientId),
       );
       revokePreviewUrl(placeholder);
-      setSubmitError(error?.data?.message || "Failed to upload media");
+      // A 413 from the reverse proxy carries no CORS headers, so the browser
+      // usually reports it as a network error (FETCH_ERROR) rather than 413.
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      if (error?.status === 413) {
+        setSubmitError(
+          `Upload failed: "${file.name}" (${sizeMb} MB) is too large for the server.`,
+        );
+      } else if (error?.status === "FETCH_ERROR") {
+        setSubmitError(
+          `Upload of "${file.name}" (${sizeMb} MB) failed. Check your connection; if it keeps failing, the server may be rejecting files this large.`,
+        );
+      } else {
+        setSubmitError(error?.data?.message || "Failed to upload media");
+      }
     }
   };
 

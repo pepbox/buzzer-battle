@@ -20,6 +20,11 @@ import {
 } from "../../../middlewares/authMiddleware";
 import { uploadMiddleware } from "../../../services/fileUpload/middleware";
 
+// Max size of one question media upload. The reverse proxy in front of the API
+// (nginx client_max_body_size) must allow at least this much, or it answers 413
+// itself without CORS headers and the browser reports a CORS error.
+const MAX_QUESTION_MEDIA_BYTES = 100 * 1024 * 1024; // 100 MB
+
 const router = express.Router();
 
 router.get("/", authenticateUser, authorizeRoles("ADMIN"), fetchAllQuestions);
@@ -83,7 +88,7 @@ router.post(
   authorizeRoles("ADMIN"),
   uploadMiddleware.single("file", {
     folder: "question-media",
-    maxFileSize: 50 * 1024 * 1024,
+    maxFileSize: MAX_QUESTION_MEDIA_BYTES,
     maxFiles: 1,
     allowedMimeTypes: [
       "image/jpeg",

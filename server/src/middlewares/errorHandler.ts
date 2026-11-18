@@ -32,6 +32,13 @@ const errorHandlerMiddleware = (
         error = new AppError(`Invalid ${err.path || 'value'}.`, StatusCodes.BAD_REQUEST);
     }
 
+    // Multer upload limits (e.g. LIMIT_FILE_SIZE) are client errors, not 500s.
+    if (err.name === 'MulterError') {
+        error = err.code === 'LIMIT_FILE_SIZE'
+            ? new AppError('File is too large for this upload.', StatusCodes.REQUEST_TOO_LONG)
+            : new AppError(err.message || 'Invalid file upload.', StatusCodes.BAD_REQUEST);
+    }
+
     if (err.code && err.code === 11000) {
         error = new AppError(
             `${Object.keys(err.keyValue)} field must be unique`,

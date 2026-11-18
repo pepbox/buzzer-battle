@@ -41,9 +41,9 @@ const MediaUploadField: React.FC<MediaUploadFieldProps> = ({
       console.error("Upload failed:", error);
     }
 
-    // Reset file input to allow re-selecting same file
+    // Reset file input to allow re-selecting same file (remounts the input).
+    // Don't touch e.currentTarget here: React nulls it once the handler awaits.
     setFileInputKey((prev) => prev + 1);
-    e.currentTarget.value = "";
   };
 
   return (
