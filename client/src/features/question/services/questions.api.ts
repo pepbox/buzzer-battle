@@ -67,6 +67,29 @@ export interface QuestionResponseResult {
   };
 }
 
+export interface CurrentAnswerResponse {
+  message: string;
+  data: {
+    answer: {
+      questionId: string;
+      currentQuestionIndex: number;
+      questionText: string;
+      correctAnswer?: string;
+      correctOptionText?: string;
+      answerContent?: {
+        text?: string;
+        media?: Array<{
+          type: string;
+          url?: string;
+          text?: string;
+          mimeType?: string;
+          name?: string;
+        }>;
+      };
+    } | null;
+  };
+}
+
 export const questionApi = api.injectEndpoints({
   endpoints: (builder) => ({
     fetchAllQuestions: builder.query({
@@ -82,6 +105,15 @@ export const questionApi = api.injectEndpoints({
         method: "GET",
       }),
       providesTags: ["Question"],
+    }),
+
+    /** Host only: answer key of the live question (never shown to players/presenter). */
+    fetchCurrentAnswer: builder.query<CurrentAnswerResponse, void>({
+      query: () => ({
+        url: "/questions/current/answer",
+        method: "GET",
+      }),
+      providesTags: ["Question", "GameState"],
     }),
 
     sendQuestionResponse: builder.mutation<
@@ -113,6 +145,7 @@ export const {
   useFetchAllQuestionsQuery,
   useFetchCurrentQuestionQuery,
   useLazyFetchCurrentQuestionQuery,
+  useFetchCurrentAnswerQuery,
   useSendQuestionResponseMutation,
   useStoreQuestionResponseMutation,
 } = questionApi;

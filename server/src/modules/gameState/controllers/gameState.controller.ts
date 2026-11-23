@@ -26,7 +26,11 @@ import {
 import mongoose from "mongoose";
 import { Team } from "../../teams/models/team.model";
 import { isValidObjectId } from "../utils/sessionScope";
-import { SPIN_NOT_ALLOWED } from "../services/gameState.service";
+import {
+  GAME_ENDED_MESSAGE,
+  GameActionError,
+  SPIN_NOT_ALLOWED,
+} from "../services/gameState.service";
 import {
   cancelSpinTimers,
   emitSpinLanded,
@@ -49,6 +53,57 @@ const teamNotInSessionError = async (
   const exists = await Team.exists({ _id: teamId, session: sessionId });
   return exists ? null : new AppError("Team not found in this session.", 404);
 };
+
+const idString = (value: unknown) =>
+  value ? String((value as any)?._id ?? value) : null;
+
+/**
+ * Full GAME_STATE_CHANGED payload. Used where a transition can land in any status
+ * (pause/resume/end/retire), so clients never keep stale flags from before it.
+ */
+const fullStatePayload = (gameState: IGameState, extra: Record<string, unknown> = {}) => ({
+  gameStatus: gameState.gameStatus,
+  currentQuestionIndex: gameState.currentQuestionIndex,
+  currentAnsweringTeam: gameState.currentAnsweringTeam ?? null,
+  buzzerRoundStartTime: gameState.buzzerRoundStartTime,
+  answeringStartTime: gameState.answeringRoundStartTime,
+  isNoBuzzerQuestion: Boolean(gameState.isNoBuzzerQuestion),
+  awaitingTeamSelection: Boolean(gameState.awaitingTeamSelection),
+  spinPassPickerTeam: gameState.spinPassPickerTeam ?? null,
+  teamsWhoAnsweredThisQuestion: (gameState.teamsWhoAnsweredThisQuestion || []).map(idString),
+  answerWithheld: Boolean(gameState.answerWithheld),
+  hintRevealed: Boolean(gameState.hintRevealed),
+  answerMarked: Boolean(gameState.answerMarked),
+  currentCategory: gameState.currentCategory,
+  spinWheelState: gameState.spinWheelState,
+  pausedFromStatus: gameState.pausedFromStatus ?? null,
+  gameEnded: Boolean(gameState.gameEnded),
+  ...extra,
+});
+
+/** Actions still allowed after the game has ended (settings only, no gameplay). */
+const ACTIONS_ALLOWED_AFTER_END = new Set(["SET_QUESTION_SETTINGS", "SET_SPIN_HIDE"]);
+
+/**
+ * Spin wheel: after a question leaves the pool, tell clients if its category is now
+ * empty, and return the fresh pool counts.
+ */
+const emitSpinPoolUpdate = async (sessionId: string, category?: string) => {
+  const remaining = await gameStateService.getAvailableCategories(sessionId);
+  if (category && !remaining.categories.includes(category)) {
+    SessionEmitters.toSession(sessionId, Events.CATEGORY_EXHAUSTED, {
+      category,
+      remainingCategories: remaining.categories,
+    });
+  }
+  return remaining;
+};
+
+/** Category of a question as the spin wheel groups it. */
+const spinCategoryOf = (question: { category?: string; folder?: string } | null) =>
+  (question?.category && question.category.trim()) ||
+  (question?.folder && question.folder.trim()) ||
+  "General";
 
 /** 400 unless `questionId` is the session's current question. */
 const questionNotCurrentError = async (
@@ -138,38 +193,120 @@ export const updateGameStateUnified = async (
       existingGameState = await gameStateService.createGameState(sessionId);
     }
 
+    if (existingGameState.gameEnded && !ACTIONS_ALLOWED_AFTER_END.has(action)) {
+      return next(new AppError(GAME_ENDED_MESSAGE, 400));
+    }
+
     let gameState;
     let additionalData: any = {};
 
     switch (action) {
       case "PAUSE":
-        // Cancel any active timers for this session
+        // Cancel any active timers for this session (incl. a spin's landing timers).
         timerManager.cancelSessionTimers(sessionId);
 
         gameState = await gameStateService.pauseGame(sessionId);
 
-        // Emit socket event
-        SessionEmitters.toSession(sessionId, Events.GAME_STATE_CHANGED, {
-          gameStatus: gameState.gameStatus,
-          currentQuestionIndex: gameState.currentQuestionIndex,
-          currentAnsweringTeam: gameState.currentAnsweringTeam,
-          buzzerRoundStartTime: gameState.buzzerRoundStartTime,
-          answeringStartTime: gameState.answeringRoundStartTime,
-        });
+        SessionEmitters.toSession(
+          sessionId,
+          Events.GAME_STATE_CHANGED,
+          fullStatePayload(gameState),
+        );
         break;
 
       case "RESUME":
+        // Back to the exact status the game was paused from.
         gameState = await gameStateService.resumeGame(sessionId);
 
-        // Emit socket event
-        SessionEmitters.toSession(sessionId, Events.GAME_STATE_CHANGED, {
-          gameStatus: gameState.gameStatus,
-          currentQuestionIndex: gameState.currentQuestionIndex,
-          currentAnsweringTeam: gameState.currentAnsweringTeam,
-          buzzerRoundStartTime: gameState.buzzerRoundStartTime,
-          answeringStartTime: gameState.answeringRoundStartTime,
-        });
+        SessionEmitters.toSession(
+          sessionId,
+          Events.GAME_STATE_CHANGED,
+          fullStatePayload(gameState, { resumed: true }),
+        );
         break;
+
+      case "END_GAME": {
+        // Host ends the game early (either mode). Live question's answer stays hidden.
+        timerManager.cancelSessionTimers(sessionId);
+        gameState = await gameStateService.endGame(sessionId);
+
+        const finalLeaderboard = await teamService.fetchOverallLeaderboard(sessionId);
+        additionalData.gameEnded = true;
+        additionalData.finalLeaderboard = finalLeaderboard;
+
+        SessionEmitters.toSession(sessionId, Events.GAME_ENDED, { finalLeaderboard });
+        SessionEmitters.toSession(
+          sessionId,
+          Events.GAME_STATE_CHANGED,
+          fullStatePayload(gameState),
+        );
+        break;
+      }
+
+      case "SPIN_RETIRE_QUESTION": {
+        // Spin wheel "Do not repeat": the current question leaves the pool for good,
+        // answer not revealed. Ends the turn if a team is answering / a pass is open.
+        const sessionForRetire = await Session.findById(sessionId).select("gameMode questions");
+        if (sessionForRetire?.gameMode !== "SPIN_WHEEL") {
+          return next(new AppError("Only available in Spin Wheel mode.", 400));
+        }
+        if (
+          existingGameState.gameStatus === GameStatus.SPIN_ROUND ||
+          existingGameState.gameStatus === GameStatus.PAUSED
+        ) {
+          return next(
+            new AppError("Wait until the wheel has landed on a question.", 400),
+          );
+        }
+        const retireQuestionId =
+          existingGameState.currentQuestionIndex >= 0
+            ? sessionForRetire.questions[existingGameState.currentQuestionIndex]
+            : undefined;
+        if (!retireQuestionId) {
+          return next(new AppError("No question to remove right now.", 400));
+        }
+        const alreadyOut = [
+          ...(existingGameState.completedQuestionIds || []),
+          ...(existingGameState.retiredQuestionIds || []),
+        ].some((id) => String(id) === String(retireQuestionId));
+        if (alreadyOut) {
+          return next(
+            new AppError("This question is already out of the pool.", 400),
+          );
+        }
+
+        const retiredQuestion = await questionService.fetchCurrentQuestion(
+          sessionId,
+          existingGameState.currentQuestionIndex,
+        );
+        await gameStateService.retireQuestion(sessionId, retireQuestionId);
+
+        if (
+          existingGameState.gameStatus === GameStatus.ANSWERING ||
+          existingGameState.spinPassPickerTeam
+        ) {
+          // Same as End Turn: back to the host, answer withheld (emits the state).
+          gameState = await endSpinTurn(sessionId.toString());
+        } else {
+          gameState = await gameStateService.fetchGameStateBySessionId(sessionId);
+          if (gameState) {
+            SessionEmitters.toSession(
+              sessionId,
+              Events.GAME_STATE_CHANGED,
+              fullStatePayload(gameState),
+            );
+          }
+        }
+
+        const poolAfterRetire = await emitSpinPoolUpdate(
+          sessionId.toString(),
+          spinCategoryOf(retiredQuestion as any),
+        );
+        additionalData.availableCategories = poolAfterRetire.categories;
+        additionalData.categoryCounts = poolAfterRetire.categoryCounts;
+        additionalData.remainingQuestions = poolAfterRetire.remainingQuestions;
+        break;
+      }
 
       case "NEXT_QUESTION":
         // Cancel any active timers for this session
@@ -255,6 +392,11 @@ export const updateGameStateUnified = async (
           SessionEmitters.toSession(sessionId, Events.GAME_ENDED, {
             finalLeaderboard,
           });
+          SessionEmitters.toSession(
+            sessionId,
+            Events.GAME_STATE_CHANGED,
+            fullStatePayload(gameState),
+          );
         } else {
           // Get current question
           const currentQuestion = await questionService.fetchCurrentQuestion(
@@ -340,6 +482,15 @@ export const updateGameStateUnified = async (
           );
         }
 
+        if (existingGameState.gameStatus === GameStatus.SPIN_ROUND) {
+          return next(
+            new AppError("Wait until the wheel has landed on a question.", 400),
+          );
+        }
+        if (existingGameState.gameStatus === GameStatus.PAUSED) {
+          return next(new AppError("Resume the game first.", 400));
+        }
+
         // Move to idle so /questions/current returns answer content for teams.
         gameState = await gameStateService.updateGameState(sessionId, {
           gameStatus: GameStatus.IDLE,
@@ -362,6 +513,30 @@ export const updateGameStateUnified = async (
           answerWithheld: false,
           forceAnswerReveal: true,
         });
+
+        {
+          // Spin wheel: a revealed answer must never come back on the wheel.
+          const sessionForReveal = await Session.findById(sessionId).select("gameMode");
+          if (sessionForReveal?.gameMode === "SPIN_WHEEL") {
+            const revealedQuestion = await questionService.fetchCurrentQuestion(
+              sessionId,
+              gameState.currentQuestionIndex,
+            );
+            if (revealedQuestion) {
+              await gameStateService.markQuestionCompleted(
+                sessionId,
+                revealedQuestion._id as Types.ObjectId,
+              );
+              const poolAfterReveal = await emitSpinPoolUpdate(
+                sessionId.toString(),
+                spinCategoryOf(revealedQuestion as any),
+              );
+              additionalData.availableCategories = poolAfterReveal.categories;
+              additionalData.categoryCounts = poolAfterReveal.categoryCounts;
+              additionalData.remainingQuestions = poolAfterReveal.remainingQuestions;
+            }
+          }
+        }
         break;
 
       case "PASS_TO_SECOND_TEAM":
@@ -853,6 +1028,10 @@ export const updateGameStateUnified = async (
   } catch (error: any) {
     console.error(`Error executing game state action:`, error);
 
+    if (error instanceof GameActionError) {
+      return next(new AppError(error.message, error.status));
+    }
+
     // Handle specific errors
     if (
       error.message === "Game state not found" ||
@@ -1274,6 +1453,11 @@ export const markAnswer = async (
 
       // Transition to IDLE state
       const idleGameState = await gameStateService.transitionToIdle(sessionId);
+      if (gameEnded) {
+        // Persist so reloads (and the host's remote) know the game is over.
+        idleGameState.gameEnded = true;
+        await GameState.updateOne({ sessionId }, { $set: { gameEnded: true } });
+      }
 
       // Emit game state change
       SessionEmitters.toSession(sessionId, Events.GAME_STATE_CHANGED, {

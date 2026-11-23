@@ -17,7 +17,9 @@ export type GameStateAction =
   | "SET_QUESTION_SETTINGS"
   | "SET_SPIN_HIDE"
   | "SPIN_PASS_SELECT_TEAM"
-  | "SPIN_END_TURN";
+  | "SPIN_END_TURN"
+  | "SPIN_RETIRE_QUESTION"
+  | "END_GAME";
 
 export interface UpdateGameStateRequest {
   action: GameStateAction;
@@ -203,6 +205,24 @@ export const useSpinPass = () => {
     passToTeam: (teamId: string) =>
       update({ action: "SPIN_PASS_SELECT_TEAM", payload: { teamId } }),
     endTurn: () => update({ action: "SPIN_END_TURN" }),
+    ...result,
+  };
+};
+
+/** Spin wheel "Do not repeat": current question leaves the pool for good (answer not shown). */
+export const useRetireSpinQuestion = () => {
+  const [update, result] = useUpdateGameStateMutation();
+  return {
+    retireQuestion: () => update({ action: "SPIN_RETIRE_QUESTION" }),
+    ...result,
+  };
+};
+
+/** End the game now (either mode); everyone sees the final leaderboard. */
+export const useEndGame = () => {
+  const [update, result] = useUpdateGameStateMutation();
+  return {
+    endGame: () => update({ action: "END_GAME" }),
     ...result,
   };
 };

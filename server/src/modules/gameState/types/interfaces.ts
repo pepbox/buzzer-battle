@@ -29,6 +29,9 @@ export interface IGameState extends Document {
   spinPassPickerTeam?: Types.ObjectId;
   answerWithheld?: boolean;
   completedQuestionIds: Types.ObjectId[];
+  retiredQuestionIds: Types.ObjectId[];
+  pausedFromStatus?: GameStatus;
+  gameEnded?: boolean;
   currentCategory?: string;
   spinWheelState?: ISpinWheelState;
   createdAt: Date;

@@ -14,6 +14,15 @@ import { IQuestion } from "../../questions/types/interfaces";
 /** Thrown by triggerSpinWheel when the game is not in SPIN_ROUND or the wheel is already spinning. */
 export const SPIN_NOT_ALLOWED = "The wheel can't be spun right now";
 
+export const GAME_ENDED_MESSAGE = "The game has ended.";
+
+/** An action that isn't allowed in the current game state (sent to the client as-is). */
+export class GameActionError extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+  }
+}
+
 export default class GameStateService {
   private session?: mongoose.ClientSession;
 
@@ -269,7 +278,7 @@ export default class GameStateService {
     return gameState;
   }
 
-  // Pause game
+  // Pause game (remembers the status it was paused from, so RESUME can return to it)
   async pauseGame(sessionId: Types.ObjectId | string): Promise<IGameState> {
     const query = GameState.findOne({ sessionId });
     if (this.session) {
@@ -280,8 +289,21 @@ export default class GameStateService {
     if (!gameState) {
       throw new Error("Game state not found");
     }
+    if (gameState.gameEnded) {
+      throw new GameActionError(GAME_ENDED_MESSAGE);
+    }
+    if (gameState.gameStatus === GameStatus.PAUSED) {
+      return gameState; // Already paused: keep the original pausedFromStatus.
+    }
 
+    gameState.pausedFromStatus = gameState.gameStatus;
     gameState.gameStatus = GameStatus.PAUSED;
+    // A spin in progress is abandoned (its landing timers are cancelled by the
+    // caller); after resuming, the captain spins again.
+    if (gameState.spinWheelState?.isSpinning) {
+      gameState.spinWheelState.isSpinning = false;
+      gameState.markModified("spinWheelState");
+    }
     // Do not clear round timestamps on pause.
     // Frontend uses these for elapsed-time displays (e.g. buzzer leaderboard)
     // and clearing them causes 00:00:00 or invalid fallback values after resume.
@@ -295,7 +317,7 @@ export default class GameStateService {
     return gameState;
   }
 
-  // Resume game (go back to buzzer round)
+  // Resume game: return to the status it was paused from.
   async resumeGame(sessionId: Types.ObjectId | string): Promise<IGameState> {
     const query = GameState.findOne({ sessionId });
     if (this.session) {
@@ -306,15 +328,36 @@ export default class GameStateService {
     if (!gameState) {
       throw new Error("Game state not found");
     }
+    if (gameState.gameEnded) {
+      throw new GameActionError(GAME_ENDED_MESSAGE);
+    }
+    if (gameState.gameStatus !== GameStatus.PAUSED) {
+      throw new GameActionError("The game is not paused.");
+    }
 
-    // Resume to BUZZER_ROUND by default
-    gameState.gameStatus = GameStatus.BUZZER_ROUND;
+    let target = gameState.pausedFromStatus;
+    if (!target) {
+      // Paused before this field existed, or never started.
+      const session = await Session.findById(sessionId).select("gameMode");
+      const isSpinWheel = session?.gameMode === "SPIN_WHEEL";
+      if (isSpinWheel) {
+        target = GameStatus.IDLE; // Host starts the next spin turn.
+      } else if (gameState.currentQuestionIndex < 0) {
+        throw new GameActionError("The game hasn't started yet. Press Start Game.");
+      } else {
+        target = GameStatus.BUZZER_ROUND;
+      }
+    }
 
-    // If buzzer start time is missing (legacy records), initialize a fresh one.
+    gameState.gameStatus = target;
+    gameState.pausedFromStatus = undefined;
+
     if (
+      target === GameStatus.BUZZER_ROUND &&
       !gameState.buzzerRoundStartTime &&
       gameState.currentQuestionIndex >= 0
     ) {
+      // Legacy records without a buzzer start time.
       gameState.buzzerRoundStartTime = Date.now() + 1500;
     }
 
@@ -324,6 +367,59 @@ export default class GameStateService {
     }
 
     await gameState.save(options);
+    return gameState;
+  }
+
+  /**
+   * End the game for good (host's End Game button, or no questions left).
+   * The game goes IDLE with gameEnded=true; players see the final leaderboard.
+   * The live question's answer is withheld unless `revealAnswer` is true.
+   */
+  async endGame(
+    sessionId: Types.ObjectId | string,
+    { revealAnswer = false }: { revealAnswer?: boolean } = {},
+  ): Promise<IGameState> {
+    const gameState = await GameState.findOneAndUpdate(
+      { sessionId, gameEnded: { $ne: true } },
+      {
+        $set: {
+          gameStatus: GameStatus.IDLE,
+          gameEnded: true,
+          idleStartTime: Date.now(),
+          awaitingTeamSelection: false,
+          answerWithheld: !revealAnswer,
+          "spinWheelState.isSpinning": false,
+        },
+        $unset: {
+          currentAnsweringTeam: 1,
+          spinPassPickerTeam: 1,
+          pausedFromStatus: 1,
+        },
+      },
+      { new: true, session: this.session ?? null },
+    );
+    if (!gameState) {
+      throw new GameActionError(GAME_ENDED_MESSAGE);
+    }
+    return gameState;
+  }
+
+  /**
+   * Spin wheel "Do not repeat": take a question out of the pool for good without
+   * revealing its answer.
+   */
+  async retireQuestion(
+    sessionId: Types.ObjectId | string,
+    questionId: Types.ObjectId | string,
+  ): Promise<IGameState> {
+    const gameState = await GameState.findOneAndUpdate(
+      { sessionId },
+      { $addToSet: { retiredQuestionIds: new Types.ObjectId(String(questionId)) } },
+      { new: true, session: this.session ?? null },
+    );
+    if (!gameState) {
+      throw new Error("Game state not found");
+    }
     return gameState;
   }
 
@@ -362,7 +458,11 @@ export default class GameStateService {
       // session.status = SessionStatus.ENDED;
       // await session.save();
 
-      gameState.gameStatus = GameStatus.PAUSED;
+      gameState.gameStatus = GameStatus.IDLE;
+      gameState.gameEnded = true;
+      gameState.idleStartTime = Date.now();
+      gameState.answerWithheld = true;
+      gameState.pausedFromStatus = undefined;
       gameState.currentAnsweringTeam = undefined;
       gameState.awaitingTeamSelection = false;
       gameState.buzzerRoundStartTime = undefined; // Clear timestamps
@@ -646,8 +746,12 @@ export default class GameStateService {
     }
 
     const gameState = await GameState.findOne({ sessionId });
+    // Out of the pool: answered/revealed (completed) and "Do not repeat" (retired).
     const completedIds = new Set(
-      (gameState?.completedQuestionIds || []).map((id) => id.toString()),
+      [
+        ...(gameState?.completedQuestionIds || []),
+        ...(gameState?.retiredQuestionIds || []),
+      ].map((id) => id.toString()),
     );
 
     const questions = (session.questions as unknown as IQuestion[]).filter(

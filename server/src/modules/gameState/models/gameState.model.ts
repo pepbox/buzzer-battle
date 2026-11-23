@@ -83,6 +83,25 @@ const gameStateSchema = new Schema<IGameState>(
       ref: "Question",
       default: [],
     },
+    // Spin wheel: questions the host chose never to repeat ("Do not repeat").
+    // Out of the pool like completed ones, but their answer was never revealed.
+    retiredQuestionIds: {
+      type: [Schema.Types.ObjectId],
+      ref: "Question",
+      default: [],
+    },
+    // Status the game was in when PAUSE was pressed; RESUME returns to it.
+    pausedFromStatus: {
+      type: String,
+      enum: Object.values(GameStatus),
+      required: false,
+    },
+    // Game is over (last question done, all spin questions answered, or the host
+    // pressed End Game). Final: gameplay actions are rejected afterwards.
+    gameEnded: {
+      type: Boolean,
+      default: false,
+    },
     currentCategory: {
       type: String,
       default: "",

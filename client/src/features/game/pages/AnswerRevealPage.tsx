@@ -92,20 +92,20 @@ const AnswerRevealPage: React.FC<AnswerRevealPageProps> = ({
     });
   };
 
-  const fallbackAssetText = question.questionAssets?.find(
-    (a) => a.type === "text",
-  )?.text;
+  // Only the answer's own content is shown here. The question's media and
+  // text appear under "Question Recap", never as the answer.
   const answerText =
     question.answerContent?.text ||
-    fallbackAssetText ||
     question.options?.find((o: any) => o.optionId === question.correctAnswer)
       ?.optionText ||
     "(Verbal Answer)";
   const questionText =
     question.questionContent?.text || question.questionText || "";
 
-  const answerMediaToRender = question.answerContent?.media?.length
-    ? question.answerContent.media
+  const answerMediaToRender = question.answerContent?.media;
+  // Older questions may keep their media only in questionAssets.
+  const questionMediaToRender = question.questionContent?.media?.length
+    ? question.questionContent.media
     : question.questionAssets;
 
   return (
@@ -196,10 +196,10 @@ const AnswerRevealPage: React.FC<AnswerRevealPageProps> = ({
             {questionText}
           </Typography>
 
-          {renderMediaList(question.questionContent?.media)}
+          {renderMediaList(questionMediaToRender)}
 
           {/* Fallback for legacy fields */}
-          {!question.questionContent?.media?.length &&
+          {!questionMediaToRender?.length &&
             question.questionImage && (
               <Box
                 component="img"
@@ -215,7 +215,7 @@ const AnswerRevealPage: React.FC<AnswerRevealPageProps> = ({
               />
             )}
 
-          {!question.questionContent?.media?.length &&
+          {!questionMediaToRender?.length &&
             question.quetionVideo && (
             <Box
               component="video"

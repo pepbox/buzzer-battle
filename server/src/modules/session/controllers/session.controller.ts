@@ -368,6 +368,10 @@ export const getSessionQuestionsStatus = async (
             } else {
                 status = "Pending";
             }
+            // Spin wheel "Do not repeat": out of the pool without a correct answer.
+            if (lockCtx.retiredQuestionIds.has(qIdStr) && !completedQuestionIds.has(qIdStr)) {
+                status = "Skipped";
+            }
 
             questionsWithStatus.push({
                 ...serializeQuestionForAdmin(

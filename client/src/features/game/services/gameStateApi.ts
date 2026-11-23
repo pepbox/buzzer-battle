@@ -39,6 +39,12 @@ export interface GameState {
   /** Spin turn ended without a correct answer; answer is not revealed. */
   answerWithheld?: boolean;
   completedQuestionIds?: string[];
+  /** Spin wheel: questions the host marked "Do not repeat" (out of the pool, answer never shown). */
+  retiredQuestionIds?: string[];
+  /** Status the game was in when paused; RESUME returns to it. */
+  pausedFromStatus?: GameStatus | null;
+  /** The game is over (final). */
+  gameEnded?: boolean;
   currentCategory?: string;
   spinWheelState?: ISpinWheelState;
   availableCategories?: string[];

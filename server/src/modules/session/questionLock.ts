@@ -17,6 +17,8 @@ export interface QuestionLockContext {
   gameMode: string | null;
   currentQuestionIndex: number;
   completedQuestionIds: Set<string>;
+  /** Spin wheel questions the host marked "Do not repeat". */
+  retiredQuestionIds: Set<string>;
 }
 
 type SessionLike = {
@@ -29,7 +31,7 @@ export const loadQuestionLockContext = async (
   session: SessionLike,
 ): Promise<QuestionLockContext> => {
   const gameState = await GameState.findOne({ sessionId: session._id })
-    .select("currentQuestionIndex completedQuestionIds")
+    .select("currentQuestionIndex completedQuestionIds retiredQuestionIds")
     .lean();
   const currentQuestionIndex =
     typeof gameState?.currentQuestionIndex === "number"
@@ -40,8 +42,15 @@ export const loadQuestionLockContext = async (
       currentQuestionIndex >= 0 || session.status === SessionStatus.PLAYING,
     gameMode: session.gameMode ?? null,
     currentQuestionIndex,
+    // Spin wheel: retired ("Do not repeat") questions were played too, so they lock.
     completedQuestionIds: new Set(
-      (gameState?.completedQuestionIds || []).map((id) => String(id)),
+      [
+        ...(gameState?.completedQuestionIds || []),
+        ...((gameState as any)?.retiredQuestionIds || []),
+      ].map((id) => String(id)),
+    ),
+    retiredQuestionIds: new Set(
+      ((gameState as any)?.retiredQuestionIds || []).map((id: unknown) => String(id)),
     ),
   };
 };

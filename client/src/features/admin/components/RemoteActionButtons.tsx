@@ -188,7 +188,14 @@ const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
           isLoading ? <CircularProgress size={20} /> : <CheckCircleIcon />
         }
         onClick={onShowAnswer}
-        disabled={isLoading || currentQuestionIndex < 0 || isAnswerShown}
+        disabled={
+          isLoading ||
+          currentQuestionIndex < 0 ||
+          isAnswerShown ||
+          // Nothing to reveal mid-spin; resume first when paused.
+          gameStatus === "spin_round" ||
+          gameStatus === "paused"
+        }
         sx={{
           ...buttonBaseStyles,
           backgroundColor: "#14B8A6",

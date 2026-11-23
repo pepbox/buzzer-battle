@@ -669,6 +669,63 @@ export const completeQuestionMediaUpload = async (
 };
 
 /**
+ * Answer key of the current question, for the host only.
+ * GET /api/v1/questions/current/answer (ADMIN)
+ *
+ * Unlike /questions/current, this always includes the answer, whatever the game
+ * phase. Only the host's remote calls it; nothing is broadcast to players or the
+ * presenter screen. data.answer is null while there is no current question.
+ */
+export const fetchCurrentAnswerForAdmin = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const sessionId = req.user?.sessionId;
+    if (!sessionId) {
+      return next(new AppError("Session ID not found in token.", 401));
+    }
+
+    const gameState =
+      await gameStateService.fetchGameStateBySessionId(sessionId);
+    const question =
+      gameState && gameState.currentQuestionIndex >= 0
+        ? await questionService.fetchCurrentQuestion(
+            sessionId,
+            gameState.currentQuestionIndex,
+          )
+        : null;
+
+    if (!question) {
+      res.status(200).json({ message: "No current question.", data: { answer: null } });
+      return;
+    }
+
+    const correctOption = question.options?.find(
+      (opt) => opt.optionId === question.correctAnswer,
+    );
+
+    res.status(200).json({
+      message: "Current answer fetched successfully.",
+      data: {
+        answer: {
+          questionId: question._id,
+          currentQuestionIndex: gameState?.currentQuestionIndex,
+          questionText: question.questionText || question.questionContent?.text || "",
+          correctAnswer: question.correctAnswer,
+          correctOptionText: correctOption?.optionText,
+          answerContent: question.answerContent,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching current answer for admin:", error);
+    next(new AppError("Failed to fetch the current answer.", 500));
+  }
+};
+
+/**
  * Fetch current question for the session
  * GET /api/v1/questions/current
  * Requires authentication (Team)

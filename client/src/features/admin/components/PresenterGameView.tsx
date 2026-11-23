@@ -197,6 +197,15 @@ const PresenterGameView: React.FC<PresenterGameViewProps> = ({ session }) => {
       return <PresenterBuzzerRound />;
 
     case "idle":
+      if (gameState.gameEnded) {
+        return (
+          <WaitingAnimation
+            sessionName={session?.sessionName}
+            customMessage="🏁 Game over! Thanks for playing!"
+          />
+        );
+      }
+
       if ((gameState.currentQuestionIndex ?? -1) === -1) {
         return (
           <WaitingAnimation

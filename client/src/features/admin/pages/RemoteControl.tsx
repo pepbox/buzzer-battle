@@ -26,6 +26,10 @@ import {
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
 import LockIcon from "@mui/icons-material/Lock";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
+import BlockIcon from "@mui/icons-material/Block";
+import FlagIcon from "@mui/icons-material/Flag";
 import { useNavigate, useParams } from "react-router-dom";
 import normalBg from "../../../assets/background/normal_bg.webp";
 import RemoteTeamInfo from "../components/RemoteTeamInfo";
@@ -45,6 +49,8 @@ import {
   useSetQuestionSettings,
   useSetSpinHide,
   useSpinPass,
+  useRetireSpinQuestion,
+  useEndGame,
 } from "../services/adminRemoteApi";
 import {
   useFetchTeamDashboardQuery,
@@ -63,14 +69,27 @@ import {
   useFetchBuzzerLeaderboardQuery,
   useFetchBuzzerStatsQuery,
 } from "../../game/services/buzzerApi";
-import { useFetchCurrentQuestionQuery } from "../../question/services/questions.api";
+import {
+  useFetchCurrentQuestionQuery,
+  useFetchCurrentAnswerQuery,
+} from "../../question/services/questions.api";
+import { renderMediaPreview } from "../utils/renderMediaPreview";
 import { websocketService } from "../../../services/websocket/websocketService";
 import { Events } from "../../../services/websocket/enums/Events";
 import Loader from "../../../components/ui/Loader";
 import { useAppSelector } from "../../../app/hooks";
 import { RootState } from "../../../app/store";
 import QuestionPreviewModal from "../components/QuestionPreviewModal";
-import { QuestionBankItem } from "../types/interfaces";
+import { QuestionBankItem, QuestionMediaItem } from "../types/interfaces";
+
+const ANSWER_KEY_PREF = "remote_showAnswerKey";
+const readAnswerKeyPref = () => {
+  try {
+    return localStorage.getItem(ANSWER_KEY_PREF) !== "0";
+  } catch {
+    return true;
+  }
+};
 
 const RemoteControl: React.FC = () => {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -78,7 +97,6 @@ const RemoteControl: React.FC = () => {
   const { session } = useAppSelector((state: RootState) => state.session);
 
   // State
-  const [lastAnswerWasWrong, setLastAnswerWasWrong] = useState(false);
   const [snackbarMessage, setSnackbarMessage] = useState("");
   const [snackbarOpen, setSnackbarOpen] = useState(false);
   const [snackbarSeverity, setSnackbarSeverity] = useState<
@@ -92,6 +110,10 @@ const RemoteControl: React.FC = () => {
   const [buzzerStatsCache, setBuzzerStatsCache] = useState<any>(null);
   const [attemptedTeamIds, setAttemptedTeamIds] = useState<string[]>([]);
   const [questionPreviewOpen, setQuestionPreviewOpen] = useState(false);
+  const [endGameConfirmOpen, setEndGameConfirmOpen] = useState(false);
+  const [retireConfirmOpen, setRetireConfirmOpen] = useState(false);
+  // Host-only answer key panel (open by default; choice remembered on this device).
+  const [showAnswerKey, setShowAnswerKey] = useState(readAnswerKeyPref);
 
   // Question list and drag-drop states
   const [questionsListOpen, setQuestionsListOpen] = useState(false);
@@ -156,6 +178,8 @@ const RemoteControl: React.FC = () => {
   const [selectedSpinTeamId, setSelectedSpinTeamId] = useState("");
   const [selectedPassTeamId, setSelectedPassTeamId] = useState("");
   const { passToTeam, endTurn, isLoading: spinPassLoading } = useSpinPass();
+  const { retireQuestion, isLoading: retireLoading } = useRetireSpinQuestion();
+  const { endGame, isLoading: endGameLoading } = useEndGame();
 
   const [markAnswer, { isLoading: markAnswerLoading }] =
     useMarkAnswerMutation();
@@ -262,19 +286,25 @@ const RemoteControl: React.FC = () => {
     spinPassLoading ||
     isSavingQuestionSettings ||
     isSavingSpinHide ||
-    isReorderingQuestions;
+    isReorderingQuestions ||
+    retireLoading ||
+    endGameLoading;
+
+  const gameEnded = gameState?.gameEnded === true;
+  const gameStarted =
+    currentQuestionIndex >= 0 ||
+    gameStatus !== "paused" ||
+    Boolean(gameState?.pausedFromStatus);
 
   // Server sets answerMarked after Correct/Wrong for the current team; a second
   // mark is rejected (409) until a new team answers or the question changes.
   const answerMarked = gameState?.answerMarked === true;
-  // In Buzzer Battle a Correct mark moves the game to idle, so "still answering
-  // but already marked" can only mean the mark was Wrong. This keeps Pass enabled
-  // after a page reload, when the local lastAnswerWasWrong flag is gone.
-  const answerWasMarkedWrong =
-    lastAnswerWasWrong ||
-    (!isSpinWheelMode &&
-      gameState?.gameStatus === "answering" &&
-      answerMarked);
+  // Derived ONLY from server state (no local flag), so a missed socket event or a
+  // page reload can't leave Correct/Wrong hidden. A Correct mark moves the game to
+  // idle, so "still answering but already marked" can only mean Wrong (Buzzer
+  // Battle: Pass becomes available). In Spin Wheel a Wrong moves the game to idle,
+  // and a pass to the next team arrives as answering + answerMarked=false.
+  const answerWasMarkedWrong = gameStatus === "answering" && answerMarked;
 
   const currentAnsweringTeamRaw = gameState?.currentAnsweringTeam;
 
@@ -365,7 +395,6 @@ const RemoteControl: React.FC = () => {
     try {
       await setAnsweringTeam(teamId).unwrap();
       setSelectedTeamIdForNoBuzzer(teamId);
-      setLastAnswerWasWrong(false);
       setAttemptedTeamIds((prev) =>
         prev.includes(teamId) ? prev : [...prev, teamId],
       );
@@ -380,20 +409,17 @@ const RemoteControl: React.FC = () => {
     // Handle legacy answer submitted event (from user-selected MCQ flow)
     const handleAnswerSubmitted = (data: any) => {
       if (data.isCorrect === false) {
-        setLastAnswerWasWrong(true);
         showSnackbar(
           "Answer was incorrect. You can pass to next team.",
           "error",
         );
       } else if (data.isCorrect === true) {
-        setLastAnswerWasWrong(false);
         showSnackbar("Answer was correct! Move to next question.", "success");
       }
     };
 
     // Handle admin-marked correct (new verbal answer flow)
     const handleAnswerMarkedCorrect = (data: any) => {
-      setLastAnswerWasWrong(false);
       showSnackbar(
         `Answer marked correct! +${data.pointsAwarded} points.`,
         "success",
@@ -402,7 +428,6 @@ const RemoteControl: React.FC = () => {
 
     // Handle admin-marked wrong (new verbal answer flow)
     const handleAnswerMarkedWrong = (data: any) => {
-      setLastAnswerWasWrong(true);
       if (data?.teamId) {
         const failedTeamId = String(data.teamId);
         setAttemptedTeamIds((prev) =>
@@ -421,21 +446,12 @@ const RemoteControl: React.FC = () => {
 
     const handleGameStateChanged = (data: any) => {
       if (data.gameStatus === "buzzer_round") {
-        setLastAnswerWasWrong(false); // Reset on new question
         setIsAnswerShown(false);
         // Clear cache and refetch buzzer stats when buzzer round starts
         setBuzzerStatsCache(null);
         if (refetchBuzzerStats) {
           refetchBuzzerStats();
         }
-      }
-
-      // Whenever a new answering round starts (manual select/pass/auto select),
-      // action buttons should be visible again.
-      // (answerMarked=true means this is the post-mark broadcast for the same
-      // team, e.g. after a Wrong — keep "pass to next team" available then.)
-      if (data.gameStatus === "answering" && data?.answerMarked !== true) {
-        setLastAnswerWasWrong(false);
       }
 
       // In no-buzzer flow, returning to IDLE after wrong answer should show dropdown again.
@@ -537,7 +553,6 @@ const RemoteControl: React.FC = () => {
       setShowAnswerModalOpen(false);
       setIsAnswerShown(true);
       showSnackbar("Answer revealed to all users and presenter", "success");
-      setLastAnswerWasWrong(false);
     } catch (error: any) {
       setShowAnswerModalOpen(false);
       showSnackbar(error?.data?.message || "Failed to show answer", "error");
@@ -607,7 +622,6 @@ const RemoteControl: React.FC = () => {
             : "Moved to next question",
           "success",
         );
-        setLastAnswerWasWrong(false);
       }
     } catch (error) {
       showSnackbar(
@@ -640,7 +654,6 @@ const RemoteControl: React.FC = () => {
         } else {
           showSnackbar("Moved to next question", "success");
         }
-        setLastAnswerWasWrong(false);
       }
     } catch (error: any) {
       showSnackbar(
@@ -662,7 +675,6 @@ const RemoteControl: React.FC = () => {
     try {
       await passToSecondTeam(currentQuestionId).unwrap();
       showSnackbar("Question passed to next team", "success");
-      setLastAnswerWasWrong(false);
     } catch (error: any) {
       showSnackbar(
         error?.data?.message || "Failed to pass to next team",
@@ -680,7 +692,6 @@ const RemoteControl: React.FC = () => {
     try {
       await autoSelectFastestTeam(currentQuestionId).unwrap();
       showSnackbar("Top team selected! Answering round started.", "success");
-      setLastAnswerWasWrong(false);
     } catch (error: any) {
       showSnackbar(
         error?.data?.message || "Failed to select fastest team",
@@ -708,7 +719,6 @@ const RemoteControl: React.FC = () => {
     try {
       await markAnswer({ isCorrect: true }).unwrap();
       showSnackbar("Answer marked as correct! Score updated.", "success");
-      setLastAnswerWasWrong(false);
     } catch (error: any) {
       handleMarkAnswerError(error);
     }
@@ -719,7 +729,6 @@ const RemoteControl: React.FC = () => {
     try {
       await markAnswer({ isCorrect: false }).unwrap();
       showSnackbar("Answer marked as wrong.", "error");
-      setLastAnswerWasWrong(true);
     } catch (error: any) {
       handleMarkAnswerError(error);
     }
@@ -744,7 +753,6 @@ const RemoteControl: React.FC = () => {
     try {
       await startSpinRound(selectedSpinTeamId, spinHideQuestion).unwrap();
       showSnackbar("Spin round started! Selected team can now spin.", "success");
-      setLastAnswerWasWrong(false);
     } catch (error: any) {
       showSnackbar(error?.data?.message || "Failed to start spin turn", "error");
     }
@@ -792,6 +800,40 @@ const RemoteControl: React.FC = () => {
   const currentQuestionHidden =
     currentQuestionData?.data?.question?.hideFromUsers === true;
 
+  // Host-only answer key (separate admin endpoint; never broadcast).
+  const { data: currentAnswerData } = useFetchCurrentAnswerQuery(undefined, {
+    skip: currentQuestionIndex < 0,
+  });
+  const adminAnswer =
+    currentQuestionIndex >= 0 &&
+    currentAnswerData?.data?.answer?.currentQuestionIndex === currentQuestionIndex
+      ? currentAnswerData.data.answer
+      : null;
+  const answerMedia = (adminAnswer?.answerContent?.media ||
+    []) as QuestionMediaItem[];
+  const showAnswerKeyCard =
+    !gameEnded && Boolean(adminAnswer) && gameStatus !== "spin_round";
+
+  // Spin wheel "Do not repeat": the landed question, while it's still in the pool.
+  const currentQuestionOutOfPool = Boolean(
+    currentQuestionId &&
+      [
+        ...(gameState?.completedQuestionIds || []),
+        ...(gameState?.retiredQuestionIds || []),
+      ].some((id) => String(id) === String(currentQuestionId)),
+  );
+  const canRetireQuestion =
+    isSpinWheelMode &&
+    !gameEnded &&
+    currentQuestionIndex >= 0 &&
+    Boolean(currentQuestionId) &&
+    (gameStatus === "answering" || gameStatus === "idle") &&
+    !currentQuestionOutOfPool;
+  const spinPoolEmpty =
+    isSpinWheelMode &&
+    Boolean(categoriesData?.data) &&
+    (categoriesData?.data?.remainingQuestions ?? 0) === 0;
+
   // Spin wheel, before the spin: applies to whichever question the wheel lands on.
   const handleToggleSpinHide = async (hide: boolean) => {
     try {
@@ -824,6 +866,48 @@ const RemoteControl: React.FC = () => {
     }
   };
 
+  const handleConfirmEndGame = async () => {
+    try {
+      await endGame().unwrap();
+      setEndGameConfirmOpen(false);
+      showSnackbar("Game ended. Final leaderboard is on every screen.", "success");
+    } catch (error) {
+      setEndGameConfirmOpen(false);
+      showSnackbar(
+        (error as { data?: { message?: string } })?.data?.message ||
+          "Failed to end the game",
+        "error",
+      );
+    }
+  };
+
+  const handleConfirmRetireQuestion = async () => {
+    try {
+      await retireQuestion().unwrap();
+      setRetireConfirmOpen(false);
+      showSnackbar("Question removed. The wheel won't land on it again.", "info");
+    } catch (error) {
+      setRetireConfirmOpen(false);
+      showSnackbar(
+        (error as { data?: { message?: string } })?.data?.message ||
+          "Failed to remove the question",
+        "error",
+      );
+    }
+  };
+
+  const handleToggleAnswerKey = () => {
+    setShowAnswerKey((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(ANSWER_KEY_PREF, next ? "1" : "0");
+      } catch {
+        // Preference is a convenience only.
+      }
+      return next;
+    });
+  };
+
   const showSnackbar = (
     message: string,
     severity: "success" | "error" | "info" = "success",
@@ -849,7 +933,9 @@ const RemoteControl: React.FC = () => {
     return {
       _id: question._id,
       questionText: question.questionText,
-      correctAnswer: question.correctAnswer,
+      // /questions/current hides the answer until it's revealed; the host's
+      // preview always shows it (from the admin-only endpoint).
+      correctAnswer: question.correctAnswer ?? adminAnswer?.correctAnswer,
       score: question.score,
       wrongPenalty: question.wrongPenalty,
       keepBuzzer: question.keepBuzzer,
@@ -858,11 +944,12 @@ const RemoteControl: React.FC = () => {
       quetionVideo: question.quetionVideo,
       questionContent: question.questionContent,
       questionAssets: question.questionAssets,
-      answerContent: question.answerContent,
+      answerContent: question.answerContent ??
+        (adminAnswer?.answerContent as QuestionBankItem["answerContent"]),
       createdAt: String(question.createdAt),
       updatedAt: String(question.updatedAt),
     };
-  }, [currentQuestionData]);
+  }, [currentQuestionData, adminAnswer]);
 
   // Loading state
   if (gameStateLoading) {
@@ -1053,6 +1140,42 @@ const RemoteControl: React.FC = () => {
             </Box>
           )}
 
+          {/* Game over: no more gameplay controls */}
+          {gameEnded && (
+            <Paper
+              variant="outlined"
+              sx={{
+                mx: 2,
+                mt: 2,
+                p: 2.5,
+                borderRadius: "12px",
+                textAlign: "center",
+                borderColor: "#10B981",
+                backgroundColor: "#ECFDF5",
+              }}
+            >
+              <Typography variant="h6" sx={{ fontWeight: 800, color: "#065F46" }}>
+                🏁 Game Over
+              </Typography>
+              <Typography variant="body2" sx={{ color: "#047857", mt: 0.5, mb: 2 }}>
+                Players and the presenter screen are showing the final leaderboard.
+              </Typography>
+              <Button
+                variant="contained"
+                onClick={handleOpenLeaderboard}
+                sx={{
+                  fontWeight: 700,
+                  bgcolor: "#059669",
+                  "&:hover": { bgcolor: "#047857" },
+                }}
+              >
+                View Final Leaderboard
+              </Button>
+            </Paper>
+          )}
+
+          {!gameEnded && (
+          <>
           {/* Spin Wheel Pass: wrong team's captain chooses the next team */}
           {isSpinPassPhase && (
             <Paper
@@ -1334,6 +1457,93 @@ const RemoteControl: React.FC = () => {
             />
           ) : null}
 
+          {/* Host-only answer key (never shown to players or the presenter) */}
+          {showAnswerKeyCard && adminAnswer && (
+            <Paper
+              variant="outlined"
+              sx={{
+                mx: 2,
+                mt: 2,
+                p: 1.5,
+                borderRadius: "12px",
+                borderColor: "#6366F1",
+                backgroundColor: "#EEF2FF",
+              }}
+            >
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 1,
+                }}
+              >
+                <Typography variant="body2" sx={{ fontWeight: 700, color: "#3730A3" }}>
+                  🔒 Answer (only you can see this)
+                </Typography>
+                <Button
+                  size="small"
+                  onClick={handleToggleAnswerKey}
+                  startIcon={showAnswerKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                  sx={{ fontWeight: 700, color: "#4338CA", whiteSpace: "nowrap" }}
+                >
+                  {showAnswerKey ? "Hide" : "Show"}
+                </Button>
+              </Box>
+              {showAnswerKey && (
+                <Box sx={{ mt: 1 }}>
+                  {adminAnswer.correctAnswer && (
+                    <Typography variant="body1" sx={{ fontWeight: 700, color: "#1E1B4B" }}>
+                      {adminAnswer.correctAnswer.toUpperCase()})
+                      {adminAnswer.correctOptionText
+                        ? ` ${adminAnswer.correctOptionText}`
+                        : ""}
+                    </Typography>
+                  )}
+                  {adminAnswer.answerContent?.text && (
+                    <Typography
+                      variant="body1"
+                      sx={{ color: "#1E1B4B", whiteSpace: "pre-wrap", mt: 0.5 }}
+                    >
+                      {adminAnswer.answerContent.text}
+                    </Typography>
+                  )}
+                  {answerMedia.length > 0 && (
+                    <Box sx={{ display: "flex", gap: 1, mt: 1, flexWrap: "wrap" }}>
+                      {answerMedia.map((media, idx) =>
+                        renderMediaPreview({ media, idx, showActions: false }),
+                      )}
+                    </Box>
+                  )}
+                  {!adminAnswer.correctAnswer &&
+                    !adminAnswer.answerContent?.text &&
+                    answerMedia.length === 0 && (
+                      <Typography variant="body2" color="text.secondary">
+                        No answer was added to this question.
+                      </Typography>
+                    )}
+                </Box>
+              )}
+            </Paper>
+          )}
+
+          {/* Spin wheel: take the landed question out of the pool for good */}
+          {canRetireQuestion && (
+            <Box sx={{ mx: 2, mt: 2 }}>
+              <Button
+                fullWidth
+                variant="outlined"
+                color="warning"
+                startIcon={<BlockIcon />}
+                disabled={isAnyLoading}
+                onClick={() => setRetireConfirmOpen(true)}
+                sx={{ fontWeight: 700, borderRadius: "10px" }}
+              >
+                Do Not Repeat This Question
+              </Button>
+            </Box>
+          )}
+
           {/* Buzzer Stats - Only show during buzzer round in Buzzer Battle mode */}
           {!isSpinWheelMode && gameStatus === "buzzer_round" && buzzerStats && (
             <RemoteBuzzerStats
@@ -1374,6 +1584,31 @@ const RemoteControl: React.FC = () => {
             lastAnswerWasWrong={answerWasMarkedWrong}
             isSpinWheelMode={isSpinWheelMode}
           />
+
+          {/* Spin wheel: every question is answered or removed */}
+          {spinPoolEmpty && (
+            <Alert severity="success" sx={{ mx: 2, mb: 2 }}>
+              All questions are done. Press <strong>End Game</strong> to show the
+              final leaderboard.
+            </Alert>
+          )}
+
+          {/* End Game (both modes) */}
+          <Box sx={{ px: 2, pb: 2.5 }}>
+            <Button
+              fullWidth
+              variant="outlined"
+              color="error"
+              startIcon={<FlagIcon />}
+              disabled={isAnyLoading || !gameStarted}
+              onClick={() => setEndGameConfirmOpen(true)}
+              sx={{ fontWeight: 700, borderRadius: "10px", py: 1.2 }}
+            >
+              End Game
+            </Button>
+          </Box>
+          </>
+          )}
         </Box>
       </Box>
 
@@ -1721,6 +1956,66 @@ const RemoteControl: React.FC = () => {
             }}
           >
             {nextLoading ? "Saving..." : "Confirm & Move"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* End Game confirmation */}
+      <Dialog
+        open={endGameConfirmOpen}
+        onClose={() => setEndGameConfirmOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>End the game?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ color: "#475569" }}>
+            Everyone will see the final leaderboard. The current question's answer
+            stays hidden. This can't be undone.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setEndGameConfirmOpen(false)} color="inherit">
+            Cancel
+          </Button>
+          <Button
+            onClick={handleConfirmEndGame}
+            variant="contained"
+            color="error"
+            disabled={isAnyLoading}
+          >
+            End Game
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Do Not Repeat confirmation (spin wheel) */}
+      <Dialog
+        open={retireConfirmOpen}
+        onClose={() => setRetireConfirmOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>Don't repeat this question?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ color: "#475569" }}>
+            The wheel will never land on this question again, and its answer stays
+            hidden.
+            {(gameStatus === "answering" || isSpinPassPhase) &&
+              " This also ends the current turn (no points)."}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setRetireConfirmOpen(false)} color="inherit">
+            Cancel
+          </Button>
+          <Button
+            onClick={handleConfirmRetireQuestion}
+            variant="contained"
+            color="warning"
+            disabled={isAnyLoading}
+          >
+            Don't Repeat
           </Button>
         </DialogActions>
       </Dialog>

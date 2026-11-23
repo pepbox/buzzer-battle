@@ -7,6 +7,7 @@ import {
   fetchFolders,
   fetchAllQuestions,
   fetchCurrentQuestion,
+  fetchCurrentAnswerForAdmin,
   renameFolder,
   sendQuestionResponse,
   updateQuestion,
@@ -21,6 +22,7 @@ import {
   authorizeRoles,
 } from "../../../middlewares/authMiddleware";
 import { uploadMiddleware } from "../../../services/fileUpload/middleware";
+import { requireSessionScope } from "../../gameState/utils/sessionScope";
 
 import {
   ALLOWED_QUESTION_MEDIA_TYPES,
@@ -115,6 +117,14 @@ router.post(
 
 // Team routes
 router.get("/current", authenticateUser, fetchCurrentQuestion);
+// Host only: answer key of the live question (never sent to players/presenter)
+router.get(
+  "/current/answer",
+  authenticateUser,
+  requireSessionScope,
+  authorizeRoles("ADMIN"),
+  fetchCurrentAnswerForAdmin,
+);
 router.post(
   "/:questionId/response",
   authenticateUser,
