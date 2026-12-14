@@ -1,12 +1,12 @@
 import React from "react";
-import { Box, Button, CircularProgress } from "@mui/material";
+import { Box, Button, CircularProgress, Typography } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PauseIcon from "@mui/icons-material/Pause";
 import SkipNextIcon from "@mui/icons-material/SkipNext";
 import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import BoltIcon from "@mui/icons-material/Bolt";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import CancelIcon from "@mui/icons-material/Cancel";
+import CampaignIcon from "@mui/icons-material/Campaign";
+import { filled, primaryButtonSx, secondaryButtonSx } from "./remoteButtonStyles";
 
 interface RemoteActionButtonsProps {
   gameStatus: "paused" | "buzzer_round" | "answering" | "idle" | "spin_round";
@@ -18,23 +18,34 @@ interface RemoteActionButtonsProps {
   onResumeGame: () => void;
   onPassToSecondTeam: () => void;
   onAllowTopTeam: () => void;
-  onMarkCorrect?: () => void;
-  onMarkWrong?: () => void;
-  onShowHint?: () => void;
-  hasHint?: boolean;
-  hintRevealed?: boolean;
   canPassToSecondTeam: boolean;
   hasFastestTeam: boolean;
   isAnswerShown?: boolean;
   /** False before Start Game: the default state is "paused", but there is nothing to resume. */
   gameStarted?: boolean;
+  /** False while no round mode is chosen: Start Game stays disabled. */
+  canStartGame?: boolean;
   isLoading?: boolean;
-  /** Current team's answer already marked (server game state); blocks re-marking. */
+  /** Current team's answer already marked (server game state). */
   answerMarked?: boolean;
   lastAnswerWasWrong?: boolean;
   isSpinWheelMode?: boolean;
 }
 
+/** Small grey line under a button saying why it can't be used right now. */
+const Reason: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <Typography
+    variant="caption"
+    sx={{ display: "block", textAlign: "center", color: "#64748B", mt: -0.75 }}
+  >
+    {children}
+  </Typography>
+);
+
+/**
+ * Game-flow buttons, most important first. Correct/Wrong live in RemoteMarkButtons
+ * (under the answering team); End Game and Do Not Repeat sit at the bottom of the page.
+ */
 const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
   gameStatus,
   currentQuestionIndex,
@@ -45,321 +56,169 @@ const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
   onResumeGame,
   onPassToSecondTeam,
   onAllowTopTeam,
-  onMarkCorrect,
-  onMarkWrong,
-  onShowHint,
-  hasHint = false,
-  hintRevealed = false,
   canPassToSecondTeam,
   hasFastestTeam,
   isAnswerShown = false,
   gameStarted = true,
+  canStartGame = true,
   isLoading = false,
   answerMarked = false,
   lastAnswerWasWrong = false,
   isSpinWheelMode = false,
 }) => {
   const hasQuestions = totalQuestions > 0;
-  const buttonBaseStyles = {
-    width: "100%",
-    padding: "16px",
-    fontSize: "16px",
-    fontWeight: 700,
-    borderRadius: "12px",
-    textTransform: "none" as const,
-    boxShadow: "0 4px 6px rgba(0, 0, 0, 0.1)",
-    transition: "all 0.2s ease",
-    "&:hover": {
-      transform: "translateY(-2px)",
-      boxShadow: "0 6px 12px rgba(0, 0, 0, 0.15)",
-    },
-    "&:active": {
-      transform: "translateY(0px)",
-    },
-    "&:disabled": {
-      opacity: 0.5,
-      cursor: "not-allowed",
-      transform: "none",
-    },
-  };
+  const isStart = currentQuestionIndex === -1;
+  const canPass = canPassToSecondTeam && lastAnswerWasWrong;
+
+  // Reveal answer to everyone: why it is unavailable right now (null = available).
+  const revealBlockedReason = isAnswerShown
+    ? "The answer is already revealed."
+    : gameStatus === "spin_round"
+      ? "Wait for the wheel to stop."
+      : gameStatus === "paused"
+        ? "Resume the game first."
+        : gameStatus === "answering" && !answerMarked
+          ? "Mark the answer first."
+          : null;
+
+  const startBlockedReason = !hasQuestions
+    ? "No questions are configured for this session."
+    : isStart && !canStartGame
+      ? "Select a round mode on the Dashboard first."
+      : null;
 
   return (
-    <Box
-      sx={{
-        padding: "16px",
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
-      }}
-    >
-      {/* Mark Answer Buttons - Only during answering state (for verbal answer flow) */}
-      {gameStatus === "answering" && !lastAnswerWasWrong && (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%" }}>
-          <Box sx={{ display: "flex", gap: "12px" }}>
-            <Button
-              variant="contained"
-              startIcon={
-                isLoading ? <CircularProgress size={20} /> : <CheckCircleIcon />
-              }
-              onClick={onMarkCorrect}
-              disabled={isLoading || answerMarked}
-              sx={{
-                ...buttonBaseStyles,
-                flex: 1,
-                backgroundColor: "#10B981",
-                "&:hover": {
-                  backgroundColor: "#059669",
-                  ...buttonBaseStyles["&:hover"],
-                },
-              }}
-            >
-              Correct
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={
-                isLoading ? <CircularProgress size={20} /> : <CancelIcon />
-              }
-              onClick={onMarkWrong}
-              disabled={isLoading || answerMarked}
-              sx={{
-                ...buttonBaseStyles,
-                flex: 1,
-                backgroundColor: "#EF4444",
-                "&:hover": {
-                  backgroundColor: "#DC2626",
-                  ...buttonBaseStyles["&:hover"],
-                },
-              }}
-            >
-              Wrong
-            </Button>
-          </Box>
-          {hasHint && (
-            <Button
-              variant="contained"
-              onClick={onShowHint}
-              disabled={isLoading || hintRevealed}
-              sx={{
-                ...buttonBaseStyles,
-                backgroundColor: hintRevealed ? "#9CA3AF" : "#F59E0B",
-                "&:hover": {
-                  backgroundColor: hintRevealed ? "#9CA3AF" : "#D97706",
-                  ...buttonBaseStyles["&:hover"],
-                },
-              }}
-            >
-              {hintRevealed ? "💡 Hint Already Revealed" : "💡 Show Hint"}
-            </Button>
-          )}
-        </Box>
-      )}
-
-      {/* Start Game / Next Question Button - Only for buzzer battle flow */}
-      {!isSpinWheelMode && (
-        <Button
-          variant="contained"
-          startIcon={
-            isLoading ? (
-              <CircularProgress size={20} />
-            ) : currentQuestionIndex === -1 ? (
-              <PlayArrowIcon />
-            ) : (
-              <SkipNextIcon />
-            )
-          }
-          onClick={onNextQuestion}
-          disabled={isLoading || !hasQuestions}
-          sx={{
-            ...buttonBaseStyles,
-            backgroundColor: currentQuestionIndex === -1 ? "#10B981" : "#3B82F6",
-            "&:hover": {
-              backgroundColor:
-                currentQuestionIndex === -1 ? "#059669" : "#2563EB",
-              ...buttonBaseStyles["&:hover"],
-            },
-          }}
-        >
-          {currentQuestionIndex === -1 ? " Start Game" : " Next Question"}
-        </Button>
-      )}
-
-      {/* Show Answer Button */}
-      <Button
-        variant="contained"
-        startIcon={
-          isLoading ? <CircularProgress size={20} /> : <CheckCircleIcon />
-        }
-        onClick={onShowAnswer}
-        disabled={
-          isLoading ||
-          currentQuestionIndex < 0 ||
-          isAnswerShown ||
-          // Nothing to reveal mid-spin; resume first when paused.
-          gameStatus === "spin_round" ||
-          gameStatus === "paused"
-        }
-        sx={{
-          ...buttonBaseStyles,
-          backgroundColor: "#14B8A6",
-          "&:hover": {
-            backgroundColor: "#0D9488",
-            ...buttonBaseStyles["&:hover"],
-          },
-        }}
-      >
-         Show Answer
-      </Button>
-
-      {!hasQuestions && (
-        <Box
-          sx={{
-            padding: "8px",
-            backgroundColor: "rgba(239, 68, 68, 0.08)",
-            borderRadius: "8px",
-            textAlign: "center",
-          }}
-        >
-          <span style={{ fontSize: "12px", color: "#B91C1C" }}>
-            No questions configured for this session.
-          </span>
-        </Box>
-      )}
-
-      {/* Allow Top Team Button - Only in BUZZER_ROUND */}
+    <Box sx={{ p: 2, display: "flex", flexDirection: "column", gap: 1.5 }}>
+      {/* Buzzer round: let the fastest team answer */}
       {gameStatus === "buzzer_round" && (
-        <Button
-          variant="contained"
-          startIcon={isLoading ? <CircularProgress size={20} /> : <BoltIcon />}
-          onClick={onAllowTopTeam}
-          disabled={isLoading || !hasFastestTeam}
-          sx={{
-            ...buttonBaseStyles,
-            backgroundColor: hasFastestTeam ? "#10B981" : "#9CA3AF",
-            border: hasFastestTeam ? "3px solid #34D399" : "none",
-            animation: hasFastestTeam
-              ? "pulse-green 2s ease-in-out infinite"
-              : "none",
-            "@keyframes pulse-green": {
-              "0%, 100%": {
-                borderColor: "#34D399",
-                boxShadow: "0 0 0 0 rgba(16, 185, 129, 0.4)",
+        <>
+          <Button
+            variant="contained"
+            startIcon={isLoading ? <CircularProgress size={20} /> : <BoltIcon />}
+            onClick={onAllowTopTeam}
+            disabled={isLoading || !hasFastestTeam}
+            sx={{
+              ...filled(primaryButtonSx, "#10B981", "#059669"),
+              border: hasFastestTeam ? "3px solid #34D399" : "none",
+              animation: hasFastestTeam ? "pulse-green 2s ease-in-out infinite" : "none",
+              "@keyframes pulse-green": {
+                "0%, 100%": {
+                  borderColor: "#34D399",
+                  boxShadow: "0 0 0 0 rgba(16, 185, 129, 0.4)",
+                },
+                "50%": {
+                  borderColor: "#10B981",
+                  boxShadow: "0 0 0 8px rgba(16, 185, 129, 0)",
+                },
               },
-              "50%": {
-                borderColor: "#10B981",
-                boxShadow: "0 0 0 8px rgba(16, 185, 129, 0)",
-              },
-            },
-            "&:hover": {
-              backgroundColor: hasFastestTeam ? "#059669" : "#9CA3AF",
-              ...buttonBaseStyles["&:hover"],
-            },
-          }}
-        >
-           Allow Top Team to Answer
-        </Button>
+            }}
+          >
+            Allow Top Team to Answer
+          </Button>
+          {!hasFastestTeam && <Reason>No team has buzzed yet.</Reason>}
+        </>
       )}
 
-      {/* Pause/Resume Button */}
+      {/* Buzzer Battle, after a wrong answer: next buzzed team */}
+      {!isSpinWheelMode && gameStatus === "answering" && (
+        <>
+          <Button
+            variant="contained"
+            startIcon={isLoading ? <CircularProgress size={20} /> : <SwapHorizIcon />}
+            onClick={onPassToSecondTeam}
+            disabled={isLoading || !canPass}
+            sx={{
+              ...filled(
+                primaryButtonSx,
+                canPass ? "#F97316" : "#9CA3AF",
+                canPass ? "#EA580C" : "#9CA3AF",
+              ),
+              border: canPass ? "3px solid #FBBF24" : "none",
+              animation: canPass ? "pulse-border 2s ease-in-out infinite" : "none",
+              "@keyframes pulse-border": {
+                "0%, 100%": { borderColor: "#FBBF24" },
+                "50%": { borderColor: "#F59E0B" },
+              },
+            }}
+          >
+            Pass to Next Team
+          </Button>
+          {!canPass && (
+            <Reason>
+              {lastAnswerWasWrong
+                ? "No other buzzed team is left to answer."
+                : "Mark the answer wrong to pass it on."}
+            </Reason>
+          )}
+        </>
+      )}
+
+      {/* Start Game / Next Question (Buzzer Battle) */}
+      {!isSpinWheelMode && (
+        <>
+          <Button
+            variant="contained"
+            startIcon={
+              isLoading ? (
+                <CircularProgress size={20} />
+              ) : isStart ? (
+                <PlayArrowIcon />
+              ) : (
+                <SkipNextIcon />
+              )
+            }
+            onClick={onNextQuestion}
+            disabled={isLoading || Boolean(startBlockedReason)}
+            sx={filled(
+              primaryButtonSx,
+              isStart ? "#10B981" : "#3B82F6",
+              isStart ? "#059669" : "#2563EB",
+            )}
+          >
+            {isStart ? "Start Game" : "Next Question"}
+          </Button>
+          {startBlockedReason && <Reason>{startBlockedReason}</Reason>}
+        </>
+      )}
+
+      {/* Reveal the answer to players and the presenter (once there is a question) */}
+      {currentQuestionIndex >= 0 && (
+        <>
+          <Button
+            variant="contained"
+            startIcon={isLoading ? <CircularProgress size={20} /> : <CampaignIcon />}
+            onClick={onShowAnswer}
+            disabled={isLoading || Boolean(revealBlockedReason)}
+            sx={filled(secondaryButtonSx, "#7C3AED", "#6D28D9")}
+          >
+            Reveal Answer to All
+          </Button>
+          {revealBlockedReason && <Reason>{revealBlockedReason}</Reason>}
+        </>
+      )}
+
+      {/* Pause / Resume */}
       {gameStatus !== "paused" ? (
         <Button
           variant="contained"
           startIcon={isLoading ? <CircularProgress size={20} /> : <PauseIcon />}
           onClick={onPauseGame}
           disabled={isLoading}
-          sx={{
-            ...buttonBaseStyles,
-            backgroundColor: "#F59E0B",
-            "&:hover": {
-              backgroundColor: "#D97706",
-              ...buttonBaseStyles["&:hover"],
-            },
-          }}
+          sx={filled(secondaryButtonSx, "#F59E0B", "#D97706")}
         >
-           Pause Game
+          Pause Game
         </Button>
       ) : gameStarted ? (
         <Button
           variant="contained"
-          startIcon={
-            isLoading ? <CircularProgress size={20} /> : <PlayArrowIcon />
-          }
+          startIcon={isLoading ? <CircularProgress size={20} /> : <PlayArrowIcon />}
           onClick={onResumeGame}
           disabled={isLoading}
-          sx={{
-            ...buttonBaseStyles,
-            backgroundColor: "#10B981",
-            "&:hover": {
-              backgroundColor: "#059669",
-              ...buttonBaseStyles["&:hover"],
-            },
-          }}
+          sx={filled(primaryButtonSx, "#10B981", "#059669")}
         >
-           Resume Game
+          Resume Game
         </Button>
       ) : null}
-
-      {/* Pass to Second Team Button - Only for buzzer battle flow, while answering */}
-      {!isSpinWheelMode && gameStatus === "answering" && (
-        <Button
-          variant="contained"
-          startIcon={
-            isLoading ? <CircularProgress size={20} /> : <SwapHorizIcon />
-          }
-          onClick={onPassToSecondTeam}
-          disabled={isLoading || !canPassToSecondTeam || !lastAnswerWasWrong}
-          sx={{
-            ...buttonBaseStyles,
-            backgroundColor:
-              canPassToSecondTeam && lastAnswerWasWrong ? "#F97316" : "#9CA3AF",
-            border:
-              canPassToSecondTeam && lastAnswerWasWrong
-                ? "3px solid #FBBF24"
-                : "none",
-            animation:
-              canPassToSecondTeam && lastAnswerWasWrong
-                ? "pulse-border 2s ease-in-out infinite"
-                : "none",
-            "@keyframes pulse-border": {
-              "0%, 100%": {
-                borderColor: "#FBBF24",
-              },
-              "50%": {
-                borderColor: "#F59E0B",
-              },
-            },
-            "&:hover": {
-              backgroundColor:
-                canPassToSecondTeam && lastAnswerWasWrong
-                  ? "#EA580C"
-                  : "#9CA3AF",
-              ...buttonBaseStyles["&:hover"],
-            },
-          }}
-        >
-           Pass to Next Team
-        </Button>
-      )}
-
-      {/* Helper Text for Pass Button */}
-      {!isSpinWheelMode &&
-        gameStatus === "answering" &&
-        (lastAnswerWasWrong ? !canPassToSecondTeam : canPassToSecondTeam) && (
-        <Box
-          sx={{
-            padding: "8px",
-            backgroundColor: "rgba(156, 163, 175, 0.1)",
-            borderRadius: "8px",
-            textAlign: "center",
-          }}
-        >
-          <span style={{ fontSize: "12px", color: "#64748B" }}>
-            {lastAnswerWasWrong
-              ? "No other buzzed team is left to answer"
-              : "Mark the answer before passing"}
-          </span>
-        </Box>
-      )}
     </Box>
   );
 };

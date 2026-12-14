@@ -78,6 +78,7 @@ const fullStatePayload = (gameState: IGameState, extra: Record<string, unknown> 
   spinWheelState: gameState.spinWheelState,
   pausedFromStatus: gameState.pausedFromStatus ?? null,
   gameEnded: Boolean(gameState.gameEnded),
+  questionShownToAllIndex: gameState.questionShownToAllIndex ?? null,
   ...extra,
 });
 
@@ -309,13 +310,23 @@ export const updateGameStateUnified = async (
       }
 
       case "NEXT_QUESTION":
+        const currentSessionForNext = await Session.findById(sessionId);
+        // Starting (from the Dashboard or the Remote) needs a chosen round mode.
+        if (
+          existingGameState.currentQuestionIndex < 0 &&
+          !currentSessionForNext?.gameMode
+        ) {
+          return next(
+            new AppError("Select a round mode before starting the game.", 400),
+          );
+        }
+
         // Cancel any active timers for this session
         timerManager.cancelSessionTimers(sessionId);
 
         // Teams without a captain get their first-joined member as captain.
         await ensureSessionCaptains(sessionId);
 
-        const currentSessionForNext = await Session.findById(sessionId);
         if (currentSessionForNext?.gameMode === "SPIN_WHEEL") {
           if (existingGameState.currentQuestionIndex < 0) {
             gameState = await gameStateService.updateGameState(sessionId, {
@@ -847,6 +858,30 @@ export const updateGameStateUnified = async (
           keepBuzzer: payload.keepBuzzer,
         });
         gameState = existingGameState;
+        // Hiding the live question again withdraws an earlier "Show question to all".
+        if (
+          payload.hideFromUsers === true &&
+          existingGameState.questionShownToAllIndex != null
+        ) {
+          const liveForHide = await questionService.fetchCurrentQuestion(
+            sessionId,
+            existingGameState.currentQuestionIndex,
+          );
+          if (liveForHide && String(liveForHide._id) === String(targetQuestionId)) {
+            await GameState.updateOne(
+              { sessionId },
+              { $set: { questionShownToAllIndex: null } },
+            );
+            gameState =
+              (await gameStateService.fetchGameStateBySessionId(sessionId)) ??
+              existingGameState;
+            SessionEmitters.toSession(sessionId, Events.GAME_STATE_CHANGED, {
+              gameStatus: gameState.gameStatus,
+              currentQuestionIndex: gameState.currentQuestionIndex,
+              questionShownToAllIndex: null,
+            });
+          }
+        }
         additionalData.questionId = targetQuestionId;
 
         // Players re-fetch the current question so hiding/unhiding applies live.
@@ -898,7 +933,10 @@ export const updateGameStateUnified = async (
       }
 
       case "SHOW_QUESTION_TO_ALL": {
-        // Remote: un-hide the current question everywhere (players + presenter).
+        // Remote visibility switch. shownToAll true (default): un-hide the current
+        // question everywhere (players + presenter) and show it to every team.
+        // false ("Default"): un-hide it, but only the usual teams see it again.
+        const shownToAll = payload?.shownToAll !== false;
         const liveQuestion =
           existingGameState.currentQuestionIndex >= 0
             ? await questionService.fetchCurrentQuestion(
@@ -912,9 +950,17 @@ export const updateGameStateUnified = async (
         await setSessionQuestionFlags(sessionId, liveQuestion._id as Types.ObjectId, {
           hideFromUsers: false,
         });
+        // Every team now sees this question (read-only for teams not answering).
         await GameState.updateOne(
           { sessionId },
-          { $set: { presenterHiddenQuestionId: null } },
+          {
+            $set: shownToAll
+              ? {
+                  presenterHiddenQuestionId: null,
+                  questionShownToAllIndex: existingGameState.currentQuestionIndex,
+                }
+              : { questionShownToAllIndex: null },
+          },
         );
         gameState = await gameStateService.fetchGameStateBySessionId(sessionId);
         additionalData.questionId = String(liveQuestion._id);
@@ -922,10 +968,12 @@ export const updateGameStateUnified = async (
           questionId: String(liveQuestion._id),
           hideFromUsers: false,
         });
-        SessionEmitters.toSessionAdmins(sessionId, Events.GAME_STATE_CHANGED, {
+        // Players too: their screens route on questionShownToAllIndex.
+        SessionEmitters.toSession(sessionId, Events.GAME_STATE_CHANGED, {
           gameStatus: gameState?.gameStatus,
           currentQuestionIndex: gameState?.currentQuestionIndex,
-          presenterHiddenQuestionId: null,
+          presenterHiddenQuestionId: gameState?.presenterHiddenQuestionId ?? null,
+          questionShownToAllIndex: gameState?.questionShownToAllIndex ?? null,
         });
         break;
       }

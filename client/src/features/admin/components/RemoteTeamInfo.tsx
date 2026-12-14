@@ -1,6 +1,7 @@
-import React from "react";
-import { Box, Typography, Avatar } from "@mui/material";
+import React, { useEffect, useState } from "react";
+import { Box, Typography, Avatar, Chip } from "@mui/material";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
+import { websocketService } from "../../../services/websocket/websocketService";
 
 interface RemoteTeamInfoProps {
   currentAnsweringTeam?: {
@@ -12,7 +13,26 @@ interface RemoteTeamInfoProps {
   answeringTeamRank?: number;
   buzzerTimestamp?: string;
   buzzerRoundStartTime?: number; // Added for elapsed time calculation
+  /** When this team started answering (server time, ms); shows a live timer. */
+  answeringStartTime?: number;
+  /** Short status chips, e.g. "Marked wrong", "Hint used". */
+  statusChips?: { label: string; color: "error" | "warning" | "success" | "info" }[];
 }
+
+/** Live "answering for m:ss" counter (on the server's clock, like the start time). */
+const useSecondsSince = (start?: number) => {
+  const [now, setNow] = useState(() => websocketService.getSynchronizedTime());
+  useEffect(() => {
+    if (!start) return;
+    setNow(websocketService.getSynchronizedTime());
+    const id = window.setInterval(
+      () => setNow(websocketService.getSynchronizedTime()),
+      1000,
+    );
+    return () => window.clearInterval(id);
+  }, [start]);
+  return start ? Math.max(0, Math.floor((now - start) / 1000)) : null;
+};
 
 // Format elapsed time as MM:SS:CC (minutes:seconds:centiseconds)
 const formatElapsedTime = (elapsedMs: number): string => {
@@ -28,7 +48,13 @@ const RemoteTeamInfo: React.FC<RemoteTeamInfoProps> = ({
   answeringTeamRank,
   buzzerTimestamp,
   buzzerRoundStartTime,
+  answeringStartTime,
+  statusChips = [],
 }) => {
+  const answeringSeconds = useSecondsSince(
+    currentAnsweringTeam ? answeringStartTime : undefined,
+  );
+
   if (!currentAnsweringTeam) {
     return (
       <Box
@@ -74,13 +100,18 @@ const RemoteTeamInfo: React.FC<RemoteTeamInfoProps> = ({
       <Typography
         variant="caption"
         sx={{
-          fontSize: "10px",
+          fontSize: "12px",
+          fontWeight: 600,
           color: "#64748B",
           display: "block",
           marginBottom: "8px",
         }}
       >
-        Current Answering Team
+        Answering team
+        {answeringSeconds !== null &&
+          ` · answering for ${Math.floor(answeringSeconds / 60)}:${String(
+            answeringSeconds % 60,
+          ).padStart(2, "0")}`}
       </Typography>
 
       {/* Team Info */}
@@ -157,6 +188,20 @@ const RemoteTeamInfo: React.FC<RemoteTeamInfoProps> = ({
           </Box>
         )}
       </Box>
+
+      {statusChips.length > 0 && (
+        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mt: 1.5 }}>
+          {statusChips.map((chip) => (
+            <Chip
+              key={chip.label}
+              label={chip.label}
+              color={chip.color}
+              size="small"
+              sx={{ fontWeight: 700 }}
+            />
+          ))}
+        </Box>
+      )}
     </Box>
   );
 };

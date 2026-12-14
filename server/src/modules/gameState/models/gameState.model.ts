@@ -73,6 +73,13 @@ const gameStateSchema = new Schema<IGameState>(
       ref: "Question",
       default: null,
     },
+    // Remote "Show question to all": every team (not only the answering one) sees
+    // the question, read-only. Stored as the question index, so it lapses by itself
+    // when the game moves to another question.
+    questionShownToAllIndex: {
+      type: Number,
+      default: null,
+    },
     // Spin wheel pass: the team that just answered wrong; its captain picks the next team.
     spinPassPickerTeam: {
       type: Schema.Types.ObjectId,

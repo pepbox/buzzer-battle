@@ -327,6 +327,10 @@ const QuestionRoundPage: React.FC = () => {
   }
 
   const isNoBuzzerQuestion = (gameState as any)?.isNoBuzzerQuestion;
+  // Host pressed "Show question to all": every team sees it, read-only.
+  const isShownToAll =
+    gameState?.questionShownToAllIndex != null &&
+    gameState.questionShownToAllIndex === gameState.currentQuestionIndex;
   const isHiddenQuestion = activeQuestion.hideFromUsers === true;
   const isHiddenOnPresenterToo =
     String(gameState?.presenterHiddenQuestionId ?? "") === String(activeQuestion._id);
@@ -381,7 +385,7 @@ const QuestionRoundPage: React.FC = () => {
     );
   }
 
-  if (isAwaitingTeamSelection) {
+  if (isAwaitingTeamSelection && !isShownToAll) {
     return (
       <GameStatusScreen
         icon="🎯"
@@ -392,7 +396,11 @@ const QuestionRoundPage: React.FC = () => {
     );
   }
 
-  if (!isAnsweringTeam && !isNoBuzzerQuestion) {
+  if (
+    !isAnsweringTeam &&
+    !isNoBuzzerQuestion &&
+    !(isShownToAll && gameState?.gameStatus === "answering")
+  ) {
     // For non-answering teams in buzzer and spin questions, show a waiting screen
     // (on the game background) instead of the question.
     const isIdle = gameState?.gameStatus === "idle";
@@ -422,7 +430,8 @@ const QuestionRoundPage: React.FC = () => {
       />
     );
   }
-  // For no-buzzer questions, everyone sees the question (continue rendering below)
+  // No-buzzer and shown-to-all questions: everyone sees the question, read-only
+  // (no options or answer input on this page; continue rendering below).
 
   // Convert question to QuestionData format
   const isBuzzerPerson = team?.playerRole === "BUZZER_PERSON";

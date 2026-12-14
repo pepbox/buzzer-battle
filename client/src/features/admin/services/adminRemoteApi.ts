@@ -30,6 +30,7 @@ export interface UpdateGameStateRequest {
     hideFromUsers?: boolean;
     keepBuzzer?: boolean;
     hidden?: boolean;
+    shownToAll?: boolean;
   };
 }
 
@@ -214,7 +215,9 @@ export const usePresenterHideQuestion = () => {
 export const useShowQuestionToAll = () => {
   const [update, result] = useUpdateGameStateMutation();
   return {
-    showQuestionToAll: () => update({ action: "SHOW_QUESTION_TO_ALL" }),
+    /** shownToAll false: back to default visibility (only the usual teams see it). */
+    showQuestionToAll: (shownToAll: boolean = true) =>
+      update({ action: "SHOW_QUESTION_TO_ALL", payload: { shownToAll } }),
     ...result,
   };
 };

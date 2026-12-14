@@ -13,6 +13,7 @@ import {
   DialogContent,
   DialogActions,
   Button,
+  CircularProgress,
   FormControl,
   InputLabel,
   MenuItem,
@@ -30,9 +31,14 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import BlockIcon from "@mui/icons-material/Block";
 import FlagIcon from "@mui/icons-material/Flag";
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import { useNavigate, useParams } from "react-router-dom";
 import normalBg from "../../../assets/background/normal_bg.webp";
 import RemoteTeamInfo from "../components/RemoteTeamInfo";
+import RemoteMarkButtons from "../components/RemoteMarkButtons";
+import RemoteQuestionVisibility, {
+  QuestionVisibility,
+} from "../components/RemoteQuestionVisibility";
 import RemoteActionButtons from "../components/RemoteActionButtons";
 import RemoteBuzzerStats from "../components/RemoteBuzzerStats";
 import {
@@ -171,6 +177,10 @@ const RemoteControl: React.FC = () => {
   const gameMode =
     sessionQueryData?.data?.gameMode || session?.gameMode || "BUZZER_BATTLE";
   const isSpinWheelMode = gameMode === "SPIN_WHEEL";
+  // Same rule as the Dashboard's Start Game: a round mode must be chosen first.
+  const gameModeChosen = Boolean(
+    sessionQueryData?.data?.gameMode || session?.gameMode,
+  );
 
   const { data: categoriesData, refetch: refetchCategories } =
     useFetchAvailableCategoriesQuery(undefined, { skip: !isSpinWheelMode });
@@ -582,7 +592,7 @@ const RemoteControl: React.FC = () => {
     try {
       await showAnswer().unwrap();
       setShowAnswerModalOpen(false);
-      showSnackbar("Answer revealed to all users and presenter", "success");
+      showSnackbar("Answer revealed to all teams and the presenter", "success");
     } catch (error: any) {
       setShowAnswerModalOpen(false);
       showSnackbar(error?.data?.message || "Failed to show answer", "error");
@@ -661,6 +671,18 @@ const RemoteControl: React.FC = () => {
       );
     } finally {
       if (sessionId) refetchQuestionsStatus();
+    }
+  };
+
+  // Spin Wheel: starting the game marks the session as playing and assigns
+  // captains; the first team to spin is picked afterwards.
+  const handleStartSpinGame = async () => {
+    try {
+      await nextQuestion().unwrap();
+      refetchCategories();
+      showSnackbar("Game started! Pick the first team to spin.", "success");
+    } catch (error: any) {
+      showSnackbar(error?.data?.message || "Failed to start game", "error");
     }
   };
 
@@ -880,34 +902,68 @@ const RemoteControl: React.FC = () => {
   const currentQuestionHiddenOnPresenter =
     Boolean(currentQuestionId) &&
     String(gameState?.presenterHiddenQuestionId ?? "") === String(currentQuestionId);
-  const isQuestionHiddenAnywhere =
-    currentQuestionHidden || currentQuestionHiddenOnPresenter;
+  // Already pressed for this question: every team sees it (read-only).
+  const isQuestionShownToAll =
+    gameState?.questionShownToAllIndex != null &&
+    gameState.questionShownToAllIndex === currentQuestionIndex;
   const hasLiveQuestionForVisibility =
     Boolean(currentQuestionId) &&
     currentQuestionIndex >= 0 &&
     !gameEnded &&
     gameStatus !== "spin_round";
-  const handleShowQuestionToAll = async () => {
+  // One "Who sees the question?" switch: Hidden / Default / All Teams.
+  const questionVisibility: QuestionVisibility = currentQuestionHidden
+    ? "hidden"
+    : isQuestionShownToAll
+      ? "all"
+      : "default";
+  const handleVisibilityChange = async (next: QuestionVisibility) => {
+    if (!currentQuestionId) return;
     try {
-      await showQuestionToAll().unwrap();
-      showSnackbar("Question is now visible to everyone.", "success");
+      if (next === "hidden") {
+        // The server also withdraws "All Teams" for this question.
+        await setQuestionSettings(currentQuestionId, { hideFromUsers: true }).unwrap();
+        showSnackbar("Question hidden from players.", "info");
+      } else if (next === "all") {
+        await showQuestionToAll(true).unwrap();
+        showSnackbar("Every team now sees the question.", "success");
+      } else {
+        if (currentQuestionHidden) {
+          await setQuestionSettings(currentQuestionId, {
+            hideFromUsers: false,
+          }).unwrap();
+        }
+        if (isQuestionShownToAll) {
+          await showQuestionToAll(false).unwrap();
+        }
+        showSnackbar("Question visibility back to default.", "info");
+      }
     } catch (error: any) {
-      showSnackbar(error?.data?.message || "Failed to show the question", "error");
+      showSnackbar(
+        error?.data?.message || "Failed to change who sees the question",
+        "error",
+      );
     }
   };
 
-  const handleToggleCurrentQuestionHide = async (hide: boolean) => {
-    if (!currentQuestionId) return;
-    try {
-      await setQuestionSettings(currentQuestionId, { hideFromUsers: hide }).unwrap();
-      showSnackbar(
-        hide ? "Question hidden from players." : "Question visible to players.",
-        "info",
+  // Answering team card: what has already happened on this turn.
+  const answeringTeamChips: {
+    label: string;
+    color: "error" | "warning" | "success" | "info";
+  }[] = [];
+  if (answerWasMarkedWrong) {
+    answeringTeamChips.push({ label: "Marked wrong", color: "error" });
+    if (!isSpinWheelMode) {
+      answeringTeamChips.push(
+        canPassToSecondTeam
+          ? { label: "Pass available", color: "info" }
+          : { label: "No team left to pass to", color: "warning" },
       );
-    } catch (error: any) {
-      showSnackbar(error?.data?.message || "Failed to update hide setting", "error");
     }
-  };
+  }
+  if (gameStatus === "answering" && gameState?.hintRevealed) {
+    answeringTeamChips.push({ label: "Hint used", color: "warning" });
+  }
 
   const handleTriggerSpin = async () => {
     try {
@@ -1294,12 +1350,42 @@ const RemoteControl: React.FC = () => {
             </Paper>
           )}
 
-          {/* Spin Wheel Turn Selector */}
-          {isSpinWheelMode && !gameStarted && !gameEnded && (
-            <Alert severity="info" sx={{ mx: 2, mb: 2 }}>
-              Press <strong>Start Game</strong> on the Dashboard to begin. You can
-              pick the first team to spin after that.
+          {/* Not started yet: no round mode chosen on the Dashboard */}
+          {!gameStarted && !gameEnded && !gameModeChosen && (
+            <Alert severity="warning" sx={{ mx: 2, mt: 2 }}>
+              Select a round mode on the Dashboard before starting the game.
             </Alert>
+          )}
+
+          {/* Spin Wheel: Start Game (Buzzer Battle's is in the action buttons) */}
+          {isSpinWheelMode && !gameStarted && !gameEnded && gameModeChosen && (
+            <Box sx={{ px: 2, pt: 2 }}>
+              <Button
+                fullWidth
+                variant="contained"
+                startIcon={
+                  nextLoading ? <CircularProgress size={20} /> : <PlayArrowIcon />
+                }
+                disabled={isAnyLoading || totalQuestions === 0}
+                onClick={handleStartSpinGame}
+                sx={{
+                  py: 2,
+                  fontSize: 16,
+                  fontWeight: 700,
+                  borderRadius: "12px",
+                  textTransform: "none",
+                  bgcolor: "#10B981",
+                  "&:hover": { bgcolor: "#059669" },
+                }}
+              >
+                Start Game
+              </Button>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                {totalQuestions === 0
+                  ? "Add questions to this session before starting the game."
+                  : "You can pick the first team to spin after starting."}
+              </Typography>
+            </Box>
           )}
 
           {isSpinWheelMode &&
@@ -1322,7 +1408,7 @@ const RemoteControl: React.FC = () => {
                 variant="subtitle2"
                 sx={{ mb: 1.5, fontWeight: 700, color: "#92400e" }}
               >
-                🎡 Select Team to Spin Wheel
+                🎡 Select the team to spin
               </Typography>
               <FormControl fullWidth size="small" sx={{ mb: 1.5 }}>
                 <InputLabel id="spin-team-label">Team</InputLabel>
@@ -1355,7 +1441,7 @@ const RemoteControl: React.FC = () => {
               >
                 <Box sx={{ pr: 1 }}>
                   <Typography variant="body2" fontWeight={600} sx={{ color: "#92400e" }}>
-                    Hide Question From Players
+                    Hide the question from players
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     Applies to the question the wheel lands on. It will only show on
@@ -1435,82 +1521,6 @@ const RemoteControl: React.FC = () => {
             </Paper>
           )}
 
-          {/* Spin Wheel: live hide toggle for the landed question */}
-          {isSpinWheelMode && gameStatus === "answering" && currentQuestionId && (
-            <Paper
-              variant="outlined"
-              sx={{
-                mx: 2,
-                mt: 2,
-                p: 2,
-                borderRadius: "12px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                borderColor: "#f59e0b",
-                backgroundColor: "#fffdf5",
-              }}
-            >
-              <Box sx={{ pr: 1 }}>
-                <Typography variant="body2" fontWeight={600} sx={{ color: "#92400e" }}>
-                  Hide Current Question From Players
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  Updates players' screens instantly (this session only).
-                </Typography>
-              </Box>
-              <Switch
-                checked={currentQuestionHidden}
-                disabled={isSavingQuestionSettings}
-                onChange={(e) => handleToggleCurrentQuestionHide(e.target.checked)}
-                color="warning"
-              />
-            </Paper>
-          )}
-
-          {/* Question visibility: where the live question is hidden + "Show question to all" */}
-          {hasLiveQuestionForVisibility && (
-            <Paper
-              variant="outlined"
-              sx={{
-                mx: 2,
-                mt: 2,
-                p: 2,
-                borderRadius: "12px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 2,
-                borderColor: isQuestionHiddenAnywhere ? "#f59e0b" : "#e2e8f0",
-                backgroundColor: isQuestionHiddenAnywhere ? "#fffdf5" : "#ffffff",
-              }}
-            >
-              <Box>
-                <Typography variant="subtitle2" fontWeight={700}>
-                  Question visibility
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {currentQuestionHidden && currentQuestionHiddenOnPresenter
-                    ? "Hidden from players and on the presenter."
-                    : currentQuestionHidden
-                      ? "Hidden from players."
-                      : currentQuestionHiddenOnPresenter
-                        ? "Hidden on the presenter."
-                        : "Visible to everyone."}
-                </Typography>
-              </Box>
-              <Button
-                variant="contained"
-                size="small"
-                onClick={handleShowQuestionToAll}
-                disabled={!isQuestionHiddenAnywhere || isShowingQuestionToAll}
-                sx={{ flexShrink: 0, fontWeight: 700, textTransform: "none" }}
-              >
-                {isShowingQuestionToAll ? "Showing..." : "Show question to all"}
-              </Button>
-            </Paper>
-          )}
-
           {/* Buzzer Battle / No-Buzzer Team Selection or Current Team Info */}
           {!isSpinWheelMode && isNoBuzzerMode ? (
             <Paper
@@ -1527,7 +1537,7 @@ const RemoteControl: React.FC = () => {
                 variant="subtitle2"
                 sx={{ mb: 1.5, fontWeight: 700, color: "#333" }}
               >
-                No-Buzzer Question: Select Team
+                No-buzzer question: select a team
               </Typography>
               <FormControl fullWidth size="small">
                 <InputLabel id="no-buzzer-team-label">Team</InputLabel>
@@ -1560,8 +1570,43 @@ const RemoteControl: React.FC = () => {
                   : undefined
               }
               buzzerRoundStartTime={gameState?.buzzerRoundStartTime}
+              answeringStartTime={
+                gameStatus === "answering"
+                  ? gameState?.answeringRoundStartTime
+                  : undefined
+              }
+              statusChips={answeringTeamChips}
             />
           ) : null}
+
+          {/* Buzzer Stats - Only show during buzzer round in Buzzer Battle mode */}
+          {!isSpinWheelMode && gameStatus === "buzzer_round" && buzzerStats && (
+            <RemoteBuzzerStats
+              fastestTeam={buzzerStats.fastestTeam}
+              teamsPressed={buzzerStats.teamsPressed}
+              teamsRemaining={buzzerStats.teamsRemaining}
+              totalTeams={buzzerStats.totalTeams}
+              buzzerRoundStartTime={gameState?.buzzerRoundStartTime}
+              onPressedTeamsClick={() => setTeamListModalType("pressed")}
+              onRemainingTeamsClick={() => setTeamListModalType("remaining")}
+            />
+          )}
+
+          {/* Correct / Wrong: right under the answering team */}
+          {gameStatus === "answering" && !answerWasMarkedWrong && (
+            <RemoteMarkButtons
+              onMarkCorrect={handleMarkCorrect}
+              onMarkWrong={handleMarkWrong}
+              onShowHint={() => setHintConfirmOpen(true)}
+              hasHint={
+                !!currentQuestionData?.data?.question?.hint?.text ||
+                !!currentQuestionData?.data?.question?.hint?.media?.length
+              }
+              hintRevealed={!!gameState?.hintRevealed}
+              answerMarked={answerMarked}
+              isLoading={isAnyLoading}
+            />
+          )}
 
           {/* Host-only answer key (never shown to players or the presenter) */}
           {showAnswerKeyCard && adminAnswer && (
@@ -1585,7 +1630,7 @@ const RemoteControl: React.FC = () => {
                 }}
               >
                 <Typography variant="body2" sx={{ fontWeight: 700, color: "#3730A3" }}>
-                  🔒 Answer (only you can see this)
+                  🔒 Answer · only you see this
                 </Typography>
                 <Button
                   size="small"
@@ -1593,7 +1638,7 @@ const RemoteControl: React.FC = () => {
                   startIcon={showAnswerKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
                   sx={{ fontWeight: 700, color: "#4338CA", whiteSpace: "nowrap" }}
                 >
-                  {showAnswerKey ? "Hide" : "Show"}
+                  {showAnswerKey ? "Hide" : "Peek"}
                 </Button>
               </Box>
               {showAnswerKey && (
@@ -1633,35 +1678,18 @@ const RemoteControl: React.FC = () => {
             </Paper>
           )}
 
-          {/* Spin wheel: take the landed question out of the pool for good */}
-          {canRetireQuestion && (
-            <Box sx={{ mx: 2, mt: 2 }}>
-              <Button
-                fullWidth
-                variant="outlined"
-                color="warning"
-                startIcon={<BlockIcon />}
-                disabled={isAnyLoading}
-                onClick={() => setRetireConfirmOpen(true)}
-                sx={{ fontWeight: 700, borderRadius: "10px" }}
-              >
-                Do Not Repeat This Question
-              </Button>
-            </Box>
-          )}
-
-          {/* Buzzer Stats - Only show during buzzer round in Buzzer Battle mode */}
-          {!isSpinWheelMode && gameStatus === "buzzer_round" && buzzerStats && (
-            <RemoteBuzzerStats
-              fastestTeam={buzzerStats.fastestTeam}
-              teamsPressed={buzzerStats.teamsPressed}
-              teamsRemaining={buzzerStats.teamsRemaining}
-              totalTeams={buzzerStats.totalTeams}
-              buzzerRoundStartTime={gameState?.buzzerRoundStartTime}
-              onPressedTeamsClick={() => setTeamListModalType("pressed")}
-              onRemainingTeamsClick={() => setTeamListModalType("remaining")}
+          {/* Who sees the live question (players and presenter) */}
+          {hasLiveQuestionForVisibility && (
+            <RemoteQuestionVisibility
+              value={questionVisibility}
+              onChange={handleVisibilityChange}
+              hiddenOnPresenter={currentQuestionHiddenOnPresenter}
+              isSpinWheelMode={isSpinWheelMode}
+              isNoBuzzerQuestion={!isSpinWheelMode && currentQuestionKeepBuzzer === false}
+              disabled={isSavingQuestionSettings || isShowingQuestionToAll}
             />
           )}
+
 
           {/* Action Buttons */}
           <RemoteActionButtons
@@ -1674,18 +1702,11 @@ const RemoteControl: React.FC = () => {
             onResumeGame={handleResumeGame}
             onPassToSecondTeam={handlePassToSecondTeam}
             onAllowTopTeam={handleAllowTopTeam}
-            onMarkCorrect={handleMarkCorrect}
-            onMarkWrong={handleMarkWrong}
-            onShowHint={() => setHintConfirmOpen(true)}
-            hasHint={
-              !!currentQuestionData?.data?.question?.hint?.text ||
-              !!currentQuestionData?.data?.question?.hint?.media?.length
-            }
-            hintRevealed={!!gameState?.hintRevealed}
             canPassToSecondTeam={!isSpinWheelMode && canPassToSecondTeam}
             hasFastestTeam={!isSpinWheelMode && !!buzzerStats?.fastestTeam}
             isAnswerShown={isAnswerShown}
             gameStarted={gameStarted}
+            canStartGame={gameModeChosen}
             isLoading={isAnyLoading}
             answerMarked={answerMarked}
             lastAnswerWasWrong={answerWasMarkedWrong}
@@ -1700,6 +1721,23 @@ const RemoteControl: React.FC = () => {
             </Alert>
           )}
 
+          {/* Spin wheel: take the landed question out of the pool for good */}
+          {canRetireQuestion && (
+            <Box sx={{ px: 2, pb: 1.5 }}>
+              <Button
+                fullWidth
+                variant="outlined"
+                color="warning"
+                startIcon={<BlockIcon />}
+                disabled={isAnyLoading}
+                onClick={() => setRetireConfirmOpen(true)}
+                sx={{ fontWeight: 700, borderRadius: "10px", textTransform: "none" }}
+              >
+                Do Not Repeat This Question
+              </Button>
+            </Box>
+          )}
+
           {/* End Game (both modes) */}
           <Box sx={{ px: 2, pb: 2.5 }}>
             <Button
@@ -1709,7 +1747,15 @@ const RemoteControl: React.FC = () => {
               startIcon={<FlagIcon />}
               disabled={isAnyLoading || !gameStarted}
               onClick={() => setEndGameConfirmOpen(true)}
-              sx={{ fontWeight: 700, borderRadius: "10px", py: 1.2 }}
+              sx={{
+                fontWeight: 700,
+                borderRadius: "10px",
+                py: 1.2,
+                textTransform: "none",
+                color: "#DC2626",
+                borderColor: "#DC2626",
+                "&:hover": { borderColor: "#B91C1C", backgroundColor: "#FEF2F2" },
+              }}
             >
               End Game
             </Button>
@@ -1725,11 +1771,11 @@ const RemoteControl: React.FC = () => {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 700 }}>Show Answer?</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>Reveal the answer to all?</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ color: "#475569" }}>
-            This will reveal the current question answer to all users and the
-            presenter screen.
+            Every team and the presenter screen will see the answer to the
+            current question.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -1740,11 +1786,11 @@ const RemoteControl: React.FC = () => {
             onClick={handleConfirmShowAnswer}
             variant="contained"
             sx={{
-              backgroundColor: "#0D9488",
-              "&:hover": { backgroundColor: "#0F766E" },
+              backgroundColor: "#7C3AED",
+              "&:hover": { backgroundColor: "#6D28D9" },
             }}
           >
-            Confirm
+            Reveal Answer
           </Button>
         </DialogActions>
       </Dialog>
@@ -1846,7 +1892,7 @@ const RemoteControl: React.FC = () => {
         maxWidth="xs"
       >
         <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>
-          Questions Index List
+          Question list
         </DialogTitle>
         <DialogContent sx={{ p: 2 }}>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -1963,7 +2009,7 @@ const RemoteControl: React.FC = () => {
         maxWidth="xs"
       >
         <DialogTitle sx={{ fontWeight: 700 }}>
-          Next Question Preview
+          Next question preview
         </DialogTitle>
         <DialogContent>
           {nextQuestionItem && (
@@ -2024,7 +2070,7 @@ const RemoteControl: React.FC = () => {
                   <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <Box sx={{ maxWidth: "80%" }}>
                       <Typography variant="body2" fontWeight={600}>
-                        Hide Question From Users
+                        Hide the question from players
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         Question text/media will only show on the Presenter screen

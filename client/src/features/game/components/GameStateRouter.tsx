@@ -416,8 +416,15 @@ const GameStateRouter = () => {
         const isNoBuzzerQuestion = (currentGameState as any)
           ?.isNoBuzzerQuestion;
 
-        if (isSpinWheel || isNoBuzzerQuestion) {
-          // For spin wheel and no-buzzer questions, show question to all
+        // Host pressed "Show question to all" for this question.
+        const isShownToAll =
+          currentGameState.questionShownToAllIndex != null &&
+          currentGameState.questionShownToAllIndex ===
+            currentGameState.currentQuestionIndex;
+
+        if (isSpinWheel || isNoBuzzerQuestion || isShownToAll) {
+          // Spin wheel, no-buzzer and shown-to-all questions: everyone goes to the
+          // question page (read-only for teams that are not answering).
           safeNavigate("/question");
         } else {
           // For buzzer questions, only answering team sees question

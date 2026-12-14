@@ -27,6 +27,8 @@ export interface IGameState extends Document {
   spinHideQuestion?: boolean;
   /** Question hidden on the presenter screen only (applies to that question alone). */
   presenterHiddenQuestionId?: Types.ObjectId | null;
+  /** "Show question to all": index of the question every team may see (read-only). */
+  questionShownToAllIndex?: number | null;
   spinPassPickerTeam?: Types.ObjectId;
   answerWithheld?: boolean;
   completedQuestionIds: Types.ObjectId[];

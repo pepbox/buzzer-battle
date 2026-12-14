@@ -733,10 +733,15 @@ export const fetchCurrentQuestion = async (
       gameState.gameStatus === GameStatus.IDLE &&
       !isAwaitingTeamSelection &&
       gameState.answerWithheld !== true;
+    // Remote "Show question to all" for this question overrides both reasons to hide.
+    const isShownToAll =
+      gameState.questionShownToAllIndex != null &&
+      gameState.questionShownToAllIndex === gameState.currentQuestionIndex;
     // question.hideFromUsers here is the per-session value (see fetchCurrentQuestion).
     const shouldHideQuestionForUser =
       isTeamUser &&
       !canRevealAnswer &&
+      !isShownToAll &&
       (question.hideFromUsers === true || isAwaitingTeamSelection);
 
     const questionContentForResponse = shouldHideQuestionForUser

@@ -404,6 +404,7 @@ export default class GameStateService {
       gameState.awaitingTeamSelection = false;
       gameState.hintRevealed = false;
       gameState.answerMarked = false;
+      gameState.questionShownToAllIndex = null;
 
       const options: any = {};
       if (this.session) {
@@ -768,6 +769,8 @@ export default class GameStateService {
           answerWithheld: false,
           hintRevealed: false,
           answerMarked: false,
+          // A new turn starts without an earlier turn's "Show question to all".
+          questionShownToAllIndex: null,
           currentAnsweringTeam: teamId,
           // Keep currentCategory empty while spinning so it is not shown prematurely
           currentCategory: "",
