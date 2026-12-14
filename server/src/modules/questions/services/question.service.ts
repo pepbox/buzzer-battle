@@ -624,30 +624,6 @@ export default class QuestionService {
     return applyQuestionFlags(sessionData, await questionQuery);
   }
 
-  // Fetch question by ID (for teams - without correct answer)
-  async fetchQuestionForTeam(
-    questionId: Types.ObjectId | string,
-  ): Promise<Partial<IQuestion> | null> {
-    const query = Question.findById(questionId).select("-correctAnswer");
-    if (this.session) {
-      query.session(this.session);
-    }
-
-    return await query;
-  }
-
-  // Fetch question by ID (for admin - with correct answer)
-  async fetchQuestionById(
-    questionId: Types.ObjectId | string,
-  ): Promise<IQuestion | null> {
-    const query = Question.findById(questionId);
-    if (this.session) {
-      query.session(this.session);
-    }
-
-    return await query;
-  }
-
   // Create question response
   async createQuestionResponse(
     questionId: Types.ObjectId | string,
@@ -716,40 +692,6 @@ export default class QuestionService {
       await teamService.updateTeamScore(teamId, -penalty);
     }
     return { isCorrect: false, pointsAwarded: -penalty };
-  }
-
-  // Get all questions for a session
-  async fetchQuestionsBySession(
-    sessionId: Types.ObjectId | string,
-  ): Promise<IQuestion[]> {
-    const sessionQuery = Session.findById(sessionId).populate("questions");
-    if (this.session) {
-      sessionQuery.session(this.session);
-    }
-
-    const sessionData = await sessionQuery;
-    if (!sessionData) {
-      throw new Error("Session not found");
-    }
-
-    return sessionData.questions as any;
-  }
-
-  // Check if team has responded to a question
-  async hasTeamResponded(
-    questionId: Types.ObjectId | string,
-    teamId: Types.ObjectId | string,
-  ): Promise<boolean> {
-    const query = QuestionResponse.findOne({
-      questionId,
-      team: teamId,
-    });
-    if (this.session) {
-      query.session(this.session);
-    }
-
-    const response = await query;
-    return response !== null;
   }
 
   // Fetch all responses by team ID (for admin dashboard)

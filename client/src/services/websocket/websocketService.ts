@@ -348,16 +348,6 @@ class SocketService {
     this.detach(event, handler);
   }
 
-  // Join room
-  joinRoom(roomId: string) {
-    this.emit("join_room", { roomId });
-  }
-
-  // Leave room
-  leaveRoom(roomId: string) {
-    this.emit("leave_room", { roomId });
-  }
-
   // Disconnect the socket. Registered listeners are kept so they are attached
   // again to the next socket (components remove their own on unmount).
   disconnect() {

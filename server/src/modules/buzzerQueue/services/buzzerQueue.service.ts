@@ -85,40 +85,6 @@ export default class BuzzerQueueService {
         return await query;
     }
 
-    // Get the fastest team (first to press buzzer) for a question
-    async getFastestTeam(
-        questionId: Types.ObjectId | string,
-        sessionId: Types.ObjectId | string
-    ): Promise<IBuzzerQueue | null> {
-        const query = BuzzerQueue.findOne({
-            questionId,
-            sessionId,
-        })
-            .sort({ timestamp: 1 })
-            .populate('teamId', 'teamNumber teamName teamScore');
-        
-        if (this.session) {
-            query.session(this.session);
-        }
-        
-        return await query;
-    }
-
-    // Get all buzzer entries for a game state
-    async fetchBuzzerEntriesByGameState(
-        gameStateId: Types.ObjectId | string
-    ): Promise<IBuzzerQueue[]> {
-        const query = BuzzerQueue.find({ gameStateId })
-            .sort({ timestamp: 1 })
-            .populate('teamId', 'teamNumber teamName teamScore');
-        
-        if (this.session) {
-            query.session(this.session);
-        }
-        
-        return await query;
-    }
-
     // Clear buzzer queue for a question within one session (for cleanup or reset).
     // Scoped by session: the same question can be used by several sessions at once.
     async clearBuzzerQueueForQuestion(
@@ -135,17 +101,4 @@ export default class BuzzerQueueService {
         return result.deletedCount || 0;
     }
 
-    // Get count of teams that pressed buzzer for a question
-    async getTeamCountForQuestion(
-        sessionId: Types.ObjectId | string,
-        questionId: Types.ObjectId | string
-    ): Promise<number> {
-        const query = BuzzerQueue.countDocuments({ sessionId, questionId });
-        
-        if (this.session) {
-            query.session(this.session);
-        }
-        
-        return await query;
-    }
 }

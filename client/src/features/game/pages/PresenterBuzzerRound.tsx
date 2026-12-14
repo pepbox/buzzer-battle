@@ -4,11 +4,11 @@ import QuestionBuzzer from "../../question/components/Question_Buzzer";
 import normalBg from "../../../assets/background/question_bg.webp";
 import { useFetchCurrentQuestionQuery } from "../../question/services/questions.api";
 import { useFetchOverallLeaderboardQuery } from "../services/teamApi";
+import { useFetchSessionQuery } from "../../session/services/session.api";
 import Loader from "../../../components/ui/Loader";
 import Error from "../../../components/ui/Error";
 import { useAppSelector } from "../../../app/hooks";
 import { RootState } from "../../../app/store";
-// import { useTimerSync } from "../../../hooks/useTimerSync";
 
 const PresenterBuzzerRound: React.FC = () => {
   // Get game state from Redux
@@ -25,6 +25,9 @@ const PresenterBuzzerRound: React.FC = () => {
     refetch,
   } = useFetchCurrentQuestionQuery();
   const { data: leaderboardData } = useFetchOverallLeaderboardQuery();
+  // Presenter only (admin): custom team names are shown on their own.
+  const { data: sessionData } = useFetchSessionQuery();
+  const isCustomTeamMode = sessionData?.data?.teamMode === "CUSTOM";
 
   // Force refetch when question index changes to ensure fresh data
   useEffect(() => {
@@ -77,13 +80,14 @@ const PresenterBuzzerRound: React.FC = () => {
         );
 
   const answeringTeamLabel = resolvedTeam
-    ? `Team #${resolvedTeam.teamNumber ?? "-"}${resolvedTeam.teamName ? ` - ${resolvedTeam.teamName}` : ""}`
+    ? isCustomTeamMode && resolvedTeam.teamName
+      ? resolvedTeam.teamName
+      : `Team #${resolvedTeam.teamNumber ?? "-"}${resolvedTeam.teamName ? ` - ${resolvedTeam.teamName}` : ""}`
     : "Selected team";
 
   // const timeLimit = 30;
 
   // Use synced timer with server timestamp
-  // const { progress } = useTimerSync(gameState?.buzzerRoundStartTime, timeLimit);
 
   // Show loading state
   if (isLoading && !activeQuestion) {
@@ -217,6 +221,11 @@ const PresenterBuzzerRound: React.FC = () => {
               activeQuestion?.questionContent?.media?.length
                 ? activeQuestion.questionContent.media
                 : activeQuestion?.questionAssets
+            }
+            hidden={
+              Boolean(activeQuestion?._id) &&
+              String(gameState?.presenterHiddenQuestionId ?? "") ===
+                String(activeQuestion?._id)
             }
           />
         </Box>

@@ -14,26 +14,12 @@ export default class SessionService {
     return service.fetchSessionById(sessionId);
   }
 
-  static async getSessionsByQuery(query: any) {
-    return await Session.find(query);
-  }
-
   static async updateSessionById(
     sessionId: mongoose.Types.ObjectId | string,
     updateData: Partial<ISession>
   ) {
     const service = new SessionService();
     return service.updateSessionById(sessionId, updateData);
-  }
-
-  // Instance methods that use this.session
-  async createSession(sessionData: Partial<ISession>) {
-    const session = new Session(sessionData);
-    if (this.session) {
-      session.$session(this.session);
-    }
-    const savedSession = await session.save();
-    return savedSession;
   }
 
   async fetchSessionById(sessionId: mongoose.Types.ObjectId | string) {

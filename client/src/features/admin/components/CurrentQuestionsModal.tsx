@@ -87,6 +87,20 @@ const CurrentQuestionsModal: React.FC<CurrentQuestionsModalProps> = ({
     return ids;
   }, [questionsStatusData]);
 
+  // The passed-in lookup comes from one page of the library; the session's own
+  // questions (full documents from questions-status) fill any gaps, so large
+  // libraries never show blank entries here.
+  const resolvedLookup = useMemo(() => {
+    const map = new Map(questionLookup);
+    const statusItems: QuestionBankItem[] = Array.isArray(questionsStatusData?.data)
+      ? questionsStatusData.data
+      : [];
+    statusItems.forEach((item) => {
+      if (item?._id && !map.has(String(item._id))) map.set(String(item._id), item);
+    });
+    return map;
+  }, [questionLookup, questionsStatusData]);
+
   // True once the user has reordered/removed items locally and not saved yet.
   const isDirtyRef = useRef(false);
   const wasOpenRef = useRef(false);
@@ -241,7 +255,7 @@ const CurrentQuestionsModal: React.FC<CurrentQuestionsModalProps> = ({
         ) : (
           <List sx={{ display: "flex", flexDirection: "column", gap: 1, p: 0 }}>
             {items.map((questionId: string, index: number) => {
-              const question = questionLookup.get(questionId);
+              const question = resolvedLookup.get(questionId);
               const mergedQuestion = question
                 ? { ...question, hideFromUsers: isHiddenInSession(question) }
                 : undefined;
@@ -261,7 +275,7 @@ const CurrentQuestionsModal: React.FC<CurrentQuestionsModalProps> = ({
                   onEdit={(qId) => {
                     // Edit the library question as-is (its own default flags),
                     // not this session's overrides.
-                    const q = questionLookup.get(qId);
+                    const q = resolvedLookup.get(qId);
                     if (q) onEdit(q);
                   }}
                   onRemove={(qId) => {

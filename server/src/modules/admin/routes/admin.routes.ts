@@ -2,8 +2,6 @@ import express from 'express';
 import asyncHandeler from 'express-async-handler';
 import * as adminControllers from '../controllers/admin.controller';
 import * as adminTeamControllers from '../controllers/admin.team.controller';
-// import * as playerControllers from '../../players/controllers/player.controller';
-// import * as questionControllers from '../../questions/controllers/question.controller';
 import { authenticateUser, authorizeRoles } from '../../../middlewares/authMiddleware';
 
 const router = express.Router();

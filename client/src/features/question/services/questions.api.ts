@@ -92,12 +92,6 @@ export interface CurrentAnswerResponse {
 
 export const questionApi = api.injectEndpoints({
   endpoints: (builder) => ({
-    fetchAllQuestions: builder.query({
-      query: () => ({
-        url: "/player/fetchAllQuestions",
-        method: "GET",
-      }),
-    }),
 
     fetchCurrentQuestion: builder.query<CurrentQuestionResponse, void>({
       query: () => ({
@@ -131,21 +125,12 @@ export const questionApi = api.injectEndpoints({
       invalidatesTags: ["Question", "Team", "Leaderboard"],
     }),
 
-    storeQuestionResponse: builder.mutation({
-      query: (body) => ({
-        url: "/player/storeQuestionResponse",
-        method: "POST",
-        body,
-      }),
-    }),
   }),
 });
 
 export const {
-  useFetchAllQuestionsQuery,
   useFetchCurrentQuestionQuery,
   useLazyFetchCurrentQuestionQuery,
   useFetchCurrentAnswerQuery,
   useSendQuestionResponseMutation,
-  useStoreQuestionResponseMutation,
 } = questionApi;

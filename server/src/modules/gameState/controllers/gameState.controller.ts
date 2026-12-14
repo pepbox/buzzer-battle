@@ -558,8 +558,6 @@ export const updateGameStateUnified = async (
           if (questionError) return next(questionError);
         }
 
-        // Cancel previous answering timer
-        timerManager.cancelTimer(`answering-${sessionId.toString()}-*`);
 
         gameState = await gameStateService.passToSecondTeam(
           sessionId,
@@ -620,8 +618,6 @@ export const updateGameStateUnified = async (
           if (teamError) return next(teamError);
         }
 
-        // Cancel buzzer timer since we're manually selecting a team
-        timerManager.cancelTimer(`buzzer-${sessionId.toString()}`);
 
         gameState = await gameStateService.setAnsweringTeam(
           sessionId,
@@ -690,8 +686,6 @@ export const updateGameStateUnified = async (
           if (questionError) return next(questionError);
         }
 
-        // Cancel the buzzer timer (admin fast-forwarding the process)
-        timerManager.cancelTimer(`buzzer-${sessionId.toString()}`);
 
         gameState = await gameStateService.autoSelectFastestTeam(
           sessionId,
@@ -864,6 +858,78 @@ export const updateGameStateUnified = async (
         break;
       }
 
+      case "SET_PRESENTER_HIDE": {
+        // Presenter screen only: hide/show the current question on the big screen.
+        // Players are unaffected. Stored as the question's id, so it lapses by itself
+        // when the game moves to another question.
+        if (typeof payload?.hidden !== "boolean") {
+          return next(new AppError("hidden (boolean) is required.", 400));
+        }
+        const liveQuestion =
+          existingGameState.currentQuestionIndex >= 0
+            ? await questionService.fetchCurrentQuestion(
+                sessionId,
+                existingGameState.currentQuestionIndex,
+              )
+            : null;
+        if (!liveQuestion) {
+          return next(new AppError("There is no current question to hide.", 400));
+        }
+        await GameState.updateOne(
+          { sessionId },
+          {
+            $set: {
+              presenterHiddenQuestionId: payload.hidden ? liveQuestion._id : null,
+            },
+          },
+        );
+        gameState = await gameStateService.fetchGameStateBySessionId(sessionId);
+        additionalData.questionId = String(liveQuestion._id);
+        SessionEmitters.toSessionAdmins(sessionId, Events.GAME_STATE_CHANGED, {
+          gameStatus: gameState?.gameStatus,
+          currentQuestionIndex: gameState?.currentQuestionIndex,
+          presenterHiddenQuestionId: gameState?.presenterHiddenQuestionId ?? null,
+        });
+        // Players' "hidden question" placeholder mentions the presenter screen.
+        SessionEmitters.toSession(sessionId, Events.QUESTION_SETTINGS_UPDATED, {
+          questionId: String(liveQuestion._id),
+        });
+        break;
+      }
+
+      case "SHOW_QUESTION_TO_ALL": {
+        // Remote: un-hide the current question everywhere (players + presenter).
+        const liveQuestion =
+          existingGameState.currentQuestionIndex >= 0
+            ? await questionService.fetchCurrentQuestion(
+                sessionId,
+                existingGameState.currentQuestionIndex,
+              )
+            : null;
+        if (!liveQuestion) {
+          return next(new AppError("There is no current question to show.", 400));
+        }
+        await setSessionQuestionFlags(sessionId, liveQuestion._id as Types.ObjectId, {
+          hideFromUsers: false,
+        });
+        await GameState.updateOne(
+          { sessionId },
+          { $set: { presenterHiddenQuestionId: null } },
+        );
+        gameState = await gameStateService.fetchGameStateBySessionId(sessionId);
+        additionalData.questionId = String(liveQuestion._id);
+        SessionEmitters.toSession(sessionId, Events.QUESTION_SETTINGS_UPDATED, {
+          questionId: String(liveQuestion._id),
+          hideFromUsers: false,
+        });
+        SessionEmitters.toSessionAdmins(sessionId, Events.GAME_STATE_CHANGED, {
+          gameStatus: gameState?.gameStatus,
+          currentQuestionIndex: gameState?.currentQuestionIndex,
+          presenterHiddenQuestionId: null,
+        });
+        break;
+      }
+
       case "SPIN_PASS_SELECT_TEAM": {
         // Admin picks the next team on the wrong team's captain's behalf.
         if (!payload?.teamId) {
@@ -923,6 +989,29 @@ export const updateGameStateUnified = async (
         {
           const teamError = await teamNotInSessionError(payload.teamId, sessionId);
           if (teamError) return next(teamError);
+        }
+
+        {
+          // Only once the game is started (Start Game puts a spin game in IDLE and
+          // the session in PLAYING), and never over a live turn or a pending pass.
+          const spinSession = await Session.findById(sessionId).select("gameMode status");
+          if (spinSession?.gameMode !== "SPIN_WHEEL") {
+            return next(new AppError("Only available in Spin Wheel mode.", 400));
+          }
+          if (spinSession.status !== SessionStatus.PLAYING) {
+            return next(new AppError("The game hasn't started yet. Press Start Game.", 400));
+          }
+          if (existingGameState.gameStatus === GameStatus.PAUSED) {
+            return next(new AppError("Resume the game first.", 400));
+          }
+          if (existingGameState.gameStatus === GameStatus.ANSWERING) {
+            return next(new AppError("A team is answering. Mark the answer first.", 400));
+          }
+          if (existingGameState.spinPassPickerTeam) {
+            return next(
+              new AppError("A pass is in progress. Pick a team or end the turn first.", 400),
+            );
+          }
         }
 
         // Drop any pending landing timers from a previous spin.
@@ -1062,241 +1151,6 @@ export const updateGameStateUnified = async (
   }
 };
 
-// Keep old methods for backward compatibility (deprecated)
-/**
- * @deprecated Use updateGameStateUnified instead
- * Update game status (ADMIN only)
- * PATCH /api/v1/game-state/status
- * Body: { status: "paused" | "buzzer_round" | "answering", currentAnsweringTeam?: teamId }
- * Requires admin authentication
- */
-export const updateGameStatus = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    const sessionId = req.user?.sessionId;
-    const { status, currentAnsweringTeam } = req.body;
-
-    if (!sessionId) {
-      return next(new AppError("Session ID not found in token.", 401));
-    }
-
-    // Validate status
-    if (!status || !Object.values(GameStatus).includes(status)) {
-      return next(
-        new AppError(
-          `Invalid status. Must be one of: ${Object.values(GameStatus).join(", ")}`,
-          400,
-        ),
-      );
-    }
-
-    // Update game state
-    const updates: any = { gameStatus: status };
-
-    if (currentAnsweringTeam !== undefined) {
-      updates.currentAnsweringTeam = currentAnsweringTeam;
-    }
-
-    const gameState = await gameStateService.updateGameState(
-      sessionId,
-      updates,
-    );
-
-    // Emit socket event to all users in the session
-    try {
-      SessionEmitters.toSession(sessionId, Events.GAME_STATE_CHANGED, {
-        gameStatus: gameState.gameStatus,
-        currentQuestionIndex: gameState.currentQuestionIndex,
-        currentAnsweringTeam: gameState.currentAnsweringTeam,
-      });
-    } catch (socketError) {
-      console.error("Error emitting game state change:", socketError);
-      // Continue even if socket emission fails
-    }
-
-    res.status(200).json({
-      message: "Game status updated successfully.",
-      data: {
-        gameState,
-      },
-    });
-  } catch (error: any) {
-    console.error("Error updating game status:", error);
-    if (error.message === "Game state not found") {
-      return next(new AppError(error.message, 404));
-    }
-    next(new AppError("Failed to update game status.", 500));
-  }
-};
-
-/**
- * Move to next question (ADMIN only)
- * POST /api/v1/game-state/next-question
- * Requires admin authentication
- */
-export const moveToNextQuestion = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    const sessionId = req.user?.sessionId;
-
-    if (!sessionId) {
-      return next(new AppError("Session ID not found in token.", 401));
-    }
-
-    const gameState = await gameStateService.moveToNextQuestion(sessionId);
-
-    // Emit socket event to all users in the session
-    try {
-      SessionEmitters.toSession(sessionId, Events.GAME_STATE_CHANGED, {
-        gameStatus: gameState.gameStatus,
-        currentQuestionIndex: gameState.currentQuestionIndex,
-        currentAnsweringTeam: gameState.currentAnsweringTeam,
-      });
-    } catch (socketError) {
-      console.error("Error emitting game state change:", socketError);
-    }
-
-    res.status(200).json({
-      message: "Moved to next question successfully.",
-      data: {
-        gameState,
-      },
-    });
-  } catch (error: any) {
-    console.error("Error moving to next question:", error);
-    if (error.message === "Game state not found") {
-      return next(new AppError(error.message, 404));
-    }
-    next(new AppError("Failed to move to next question.", 500));
-  }
-};
-
-/**
- * Validate timer expiration and update state if needed
- * GET /api/v1/game-state/validate-timer
- * Checks if current timer has expired and updates game state accordingly
- * Requires team/admin authentication
- */
-export const validateTimerExpiration = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    const sessionId = req.user?.sessionId;
-
-    if (!sessionId) {
-      return next(new AppError("Session ID not found in token.", 401));
-    }
-
-    const session = await Session.findById(sessionId);
-    if (!session) {
-      return next(new AppError("Session not found.", 404));
-    }
-
-    const gameState =
-      await gameStateService.fetchGameStateBySessionId(sessionId);
-    if (!gameState) {
-      return next(new AppError("Game state not found.", 404));
-    }
-
-    const currentTime = Date.now();
-    let stateChanged = false;
-    let action = "";
-
-    // Check buzzer round timer
-    if (
-      gameState.gameStatus === GameStatus.BUZZER_ROUND &&
-      gameState.buzzerRoundStartTime
-    ) {
-      const elapsedTime = currentTime - gameState.buzzerRoundStartTime;
-      const timeLimit = (session.questionTimeLimit || 30) * 1000;
-
-      if (elapsedTime >= timeLimit) {
-        // Buzzer round expired - transition to answering or idle
-        console.log("⏰ Buzzer round timer expired - triggering transition");
-
-        // Cancel existing timers first
-        timerManager.cancelTimer(`buzzer-${sessionId.toString()}`);
-
-        // Get current question to pass to transition
-        const currentQuestion = await questionService.fetchCurrentQuestion(
-          sessionId,
-          gameState.currentQuestionIndex,
-        );
-
-        if (!currentQuestion) {
-          return next(new AppError("Current question not found.", 404));
-        }
-
-        // Transition to answering (will auto-select fastest team)
-        await gameStateService.transitionToAnswering(
-          sessionId,
-          currentQuestion._id as Types.ObjectId,
-        );
-
-        stateChanged = true;
-        action = "BUZZER_EXPIRED_TO_ANSWERING";
-      }
-    }
-
-    // Check answering round timer
-    if (
-      gameState.gameStatus === GameStatus.ANSWERING &&
-      gameState.answeringRoundStartTime &&
-      gameState.currentAnsweringTeam
-    ) {
-      const elapsedTime = currentTime - gameState.answeringRoundStartTime;
-      const timeLimit = (session.answerTimeLimit || 60) * 1000;
-
-      if (elapsedTime >= timeLimit) {
-        // Answering round expired - transition to idle
-        console.log("⏰ Answering round timer expired - triggering transition");
-
-        const teamId =
-          typeof gameState.currentAnsweringTeam === "string"
-            ? gameState.currentAnsweringTeam
-            : (gameState.currentAnsweringTeam as any)?._id?.toString() ||
-              gameState.currentAnsweringTeam.toString();
-
-        // Cancel existing timers first
-        timerManager.cancelTimer(`answering-${sessionId.toString()}-${teamId}`);
-
-        // Transition to idle
-        await gameStateService.transitionToIdle(sessionId);
-
-        stateChanged = true;
-        action = "ANSWERING_EXPIRED_TO_IDLE";
-      }
-    }
-
-    // Fetch updated game state if changed
-    const finalGameState = stateChanged
-      ? await gameStateService.fetchGameStateBySessionId(sessionId)
-      : gameState;
-
-    res.status(200).json({
-      message: stateChanged
-        ? "Timer expired - game state updated"
-        : "Timer validation successful - no update needed",
-      data: {
-        gameState: finalGameState,
-        stateChanged,
-        action,
-      },
-    });
-  } catch (error: any) {
-    console.error("Error validating timer expiration:", error);
-    next(new AppError("Failed to validate timer.", 500));
-  }
-};
-
 /**
  * Mark answer as correct or wrong (ADMIN only)
  * POST /api/v1/game-state/mark-answer
@@ -1379,10 +1233,6 @@ export const markAnswer = async (
     claimedMark = { sessionId, teamId };
     gameState.answerMarked = true;
 
-    // Cancel the answering timer since admin has made a decision
-    timerManager.cancelTimer(
-      `answering-${sessionId.toString()}-${teamId.toString()}`,
-    );
 
     // Save the response to database for dashboard tracking
     await questionService.createBuzzerResponse(

@@ -8,7 +8,6 @@ import { SessionStatus } from "../../session/types/enums";
 import BuzzerQueueService from "../../buzzerQueue/services/buzzerQueue.service";
 import QuestionService from "../../questions/services/question.service";
 import { IBuzzerQueue } from "../../buzzerQueue/types/buzzerQueue.interface";
-import { Question } from "../../questions/models/question.model";
 import { IQuestion } from "../../questions/types/interfaces";
 
 /** Thrown by triggerSpinWheel when the game is not in SPIN_ROUND or the wheel is already spinning. */
@@ -59,92 +58,6 @@ export default class GameStateService {
       currentQuestionIndex: -1,
       gameStatus: GameStatus.PAUSED,
     });
-
-    const options: any = {};
-    if (this.session) {
-      options.session = this.session;
-    }
-
-    await gameState.save(options);
-    return gameState;
-  }
-
-  // Update game status
-  async updateGameStatus(
-    sessionId: Types.ObjectId | string,
-    status: GameStatus,
-  ): Promise<IGameState> {
-    const query = GameState.findOne({ sessionId });
-    if (this.session) {
-      query.session(this.session);
-    }
-
-    const gameState = await query;
-    if (!gameState) {
-      throw new Error("Game state not found");
-    }
-
-    gameState.gameStatus = status;
-
-    const options: any = {};
-    if (this.session) {
-      options.session = this.session;
-    }
-
-    await gameState.save(options);
-    return gameState;
-  }
-
-  // Set current answering team
-  async setCurrentAnsweringTeam(
-    sessionId: Types.ObjectId | string,
-    teamId: Types.ObjectId | string | null,
-  ): Promise<IGameState> {
-    const query = GameState.findOne({ sessionId });
-    if (this.session) {
-      query.session(this.session);
-    }
-
-    const gameState = await query;
-    if (!gameState) {
-      throw new Error("Game state not found");
-    }
-
-    if (teamId === null) {
-      gameState.currentAnsweringTeam = undefined;
-    } else {
-      gameState.currentAnsweringTeam = teamId as Types.ObjectId;
-    }
-
-    const options: any = {};
-    if (this.session) {
-      options.session = this.session;
-    }
-
-    await gameState.save(options);
-    return gameState;
-  }
-
-  // Move to next question
-  async moveToNextQuestion(
-    sessionId: Types.ObjectId | string,
-  ): Promise<IGameState> {
-    const query = GameState.findOne({ sessionId });
-    if (this.session) {
-      query.session(this.session);
-    }
-
-    const gameState = await query;
-    if (!gameState) {
-      throw new Error("Game state not found");
-    }
-
-    gameState.currentQuestionIndex += 1;
-    gameState.currentAnsweringTeam = undefined;
-    gameState.buzzerRoundStartTime = undefined; // Clear timestamps
-    gameState.answeringRoundStartTime = undefined;
-    gameState.hintRevealed = false;
-    gameState.answerMarked = false;
 
     const options: any = {};
     if (this.session) {
@@ -337,16 +250,18 @@ export default class GameStateService {
 
     let target = gameState.pausedFromStatus;
     if (!target) {
-      // Paused before this field existed, or never started.
-      const session = await Session.findById(sessionId).select("gameMode");
+      // Paused before this field existed, or never started (the default state is
+      // PAUSED). Resume must never start a game: that is Start Game's job.
+      const session = await Session.findById(sessionId).select("gameMode status");
       const isSpinWheel = session?.gameMode === "SPIN_WHEEL";
-      if (isSpinWheel) {
-        target = GameStatus.IDLE; // Host starts the next spin turn.
-      } else if (gameState.currentQuestionIndex < 0) {
+      const hasStarted =
+        gameState.currentQuestionIndex >= 0 ||
+        session?.status === SessionStatus.PLAYING;
+      if (!hasStarted) {
         throw new GameActionError("The game hasn't started yet. Press Start Game.");
-      } else {
-        target = GameStatus.BUZZER_ROUND;
       }
+      // Spin wheel: back to IDLE so the host starts the next spin turn.
+      target = isSpinWheel ? GameStatus.IDLE : GameStatus.BUZZER_ROUND;
     }
 
     gameState.gameStatus = target;
@@ -650,42 +565,6 @@ export default class GameStateService {
     const fastestTeam = leaderboard[0];
 
     return await this.setAnsweringTeam(sessionId, fastestTeam);
-  }
-
-  /**
-   * Auto-transition from BUZZER_ROUND to ANSWERING
-   * Selects the fastest team from buzzer queue
-   */
-  async transitionToAnswering(
-    sessionId: Types.ObjectId | string,
-    questionId: Types.ObjectId | string,
-  ): Promise<IGameState> {
-    console.log(`🔄 Auto-transitioning to ANSWERING for session ${sessionId}`);
-
-    const gameState = await this.fetchGameStateBySessionId(sessionId);
-    if (!gameState) {
-      throw new Error("Game state not found");
-    }
-
-    // Only transition if still in buzzer round
-    if (gameState.gameStatus !== GameStatus.BUZZER_ROUND) {
-      console.log(
-        `⚠️ Game state is ${gameState.gameStatus}, skipping transition to ANSWERING`,
-      );
-      return gameState;
-    }
-
-    // Auto-select fastest team
-    try {
-      return await this.autoSelectFastestTeam(sessionId, questionId);
-    } catch (error: any) {
-      if (error.message === "No teams in buzzer queue") {
-        // No teams pressed buzzer, transition to IDLE
-        console.log("⚠️ No teams pressed buzzer, transitioning to IDLE");
-        return await this.transitionToIdle(sessionId);
-      }
-      throw error;
-    }
   }
 
   /**

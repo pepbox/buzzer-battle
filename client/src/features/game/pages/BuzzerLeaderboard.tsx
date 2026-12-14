@@ -8,8 +8,6 @@ import { RootState } from "../../../app/store";
 import Loader from "../../../components/ui/Loader";
 import { GameBackground } from "../../../components/ui/GameScreen";
 import Error from "../../../components/ui/Error";
-import { websocketService } from "../../../services/websocket/websocketService";
-import { Events } from "../../../services/websocket/enums/Events";
 
 // Import assets
 import normalBg from "../../../assets/background/normal_bg.webp";
@@ -70,51 +68,6 @@ const BuzzerLeaderboard: React.FC = () => {
       }
     }
   }, [sessionId, currentQuestionIndex, gameState?.gameStatus]);
-
-  // Shared state: Is anyone currently marked wrong but we're still in the answering phase?
-  const [isWaitingAfterWrong, setIsWaitingAfterWrong] = React.useState(false);
-
-  // Persistence for isWaitingAfterWrong
-  useEffect(() => {
-    if (sessionId && currentQuestionIndex !== undefined) {
-      const waitKey = `isWaitingAfterWrong_${sessionId}_${currentQuestionIndex}`;
-      const saved = sessionStorage.getItem(waitKey);
-      if (saved) setIsWaitingAfterWrong(JSON.parse(saved));
-    }
-  }, [sessionId, currentQuestionIndex]);
-
-  useEffect(() => {
-    if (sessionId && currentQuestionIndex !== undefined) {
-      const waitKey = `isWaitingAfterWrong_${sessionId}_${currentQuestionIndex}`;
-      sessionStorage.setItem(waitKey, JSON.stringify(isWaitingAfterWrong));
-    }
-  }, [isWaitingAfterWrong, sessionId, currentQuestionIndex]);
-
-  useEffect(() => {
-    const handleAnswerMarkedWrong = () => {
-      setIsWaitingAfterWrong(true);
-    };
-
-    const handleTeamSelected = () => {
-      setIsWaitingAfterWrong(false);
-    };
-
-    const handleGameStateChanged = (data: any) => {
-      if (data.gameStatus !== "answering") {
-        setIsWaitingAfterWrong(false);
-      }
-    };
-
-    websocketService.on(Events.ANSWER_MARKED_WRONG, handleAnswerMarkedWrong);
-    websocketService.on(Events.TEAM_SELECTED, handleTeamSelected);
-    websocketService.on(Events.GAME_STATE_CHANGED, handleGameStateChanged);
-
-    return () => {
-      websocketService.off(Events.ANSWER_MARKED_WRONG, handleAnswerMarkedWrong);
-      websocketService.off(Events.TEAM_SELECTED, handleTeamSelected);
-      websocketService.off(Events.GAME_STATE_CHANGED, handleGameStateChanged);
-    };
-  }, []);
 
   // Fetch buzzer leaderboard
   const {

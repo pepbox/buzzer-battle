@@ -11,11 +11,10 @@ import SessionService from "../../session/services/session.service";
 import { SessionStatus } from "../../session/types/enums";
 import { SessionEmitters } from "../../../services/socket/sessionEmitters";
 import { Events } from "../../../services/socket/enums/Events";
-import GameStateService from "../../gameState/services/gameState.service";
+import { isValidObjectId } from "../../gameState/utils/sessionScope";
 
 const teamService = new TeamService();
 const sessionService = new SessionService();
-const gameStateService = new GameStateService();
 
 /**
  * Create a new team (registration)
@@ -44,33 +43,31 @@ export const createTeam = async (
     }
 
     // Check if session exists and is not ended
-    const session = await sessionService.fetchSessionById(sessionId);
+    if (!isValidObjectId(sessionId)) {
+      return next(new AppError("Invalid session ID.", 400));
+    }
+
+    const session = await sessionService
+      .fetchSessionById(sessionId)
+      .catch(() => null);
     if (!session) {
       return next(new AppError("Session not found.", 404));
     }
 
     if (session.status === SessionStatus.ENDED) {
-      const gameState =
-        await gameStateService.fetchGameStateBySessionId(sessionId);
-      const totalQuestions = session.questions.length;
-      const currentQuestionIndex = gameState?.currentQuestionIndex ?? -1;
-      const looksStaleEnded =
-        totalQuestions > 0 && currentQuestionIndex < totalQuestions - 1;
-
-      if (looksStaleEnded) {
-        session.status =
-          currentQuestionIndex >= 0
-            ? SessionStatus.PLAYING
-            : SessionStatus.NOT_STARTED;
-        await session.save();
-      } else {
-        return next(
-          new AppError("Session has ended. Cannot create new teams.", 403),
-        );
-      }
+      return next(
+        new AppError("Session has ended. Cannot create new teams.", 403),
+      );
     }
 
-    // Create team
+    // Custom team names: only the admin's listed teams can be joined.
+    if (
+      session.teamMode === "CUSTOM" &&
+      !(session.customTeams || []).some((t) => t.number === Number(teamNumber))
+    ) {
+      return next(new AppError("That team doesn't exist in this session.", 400));
+    }
+
     const team = await teamService.createTeam({
       teamNumber,
       playerName,
@@ -257,6 +254,7 @@ export const fetchTotalTeamsInSession = async (
         totalTeams: result.totalTeams,
         teamMode: result.teamMode,
         colorTeams: result.colorTeams,
+        customTeams: result.customTeams,
       },
     });
   } catch (error: any) {

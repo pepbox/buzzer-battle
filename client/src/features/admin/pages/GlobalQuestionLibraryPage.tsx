@@ -1,12 +1,8 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import {
-  QuestionBankItem,
-  useFetchQuestionFoldersQuery,
-} from "../services/admin.Api";
+import { useFetchQuestionFoldersQuery } from "../services/admin.Api";
 import { useAppDispatch } from "../../../app/hooks";
 import { clearSessionId, clearSession } from "../../session/services/sessionSlice";
-import QuestionEditorDialog from "../components/QuestionEditorDialog";
 import QuestionLibraryManager from "../components/QuestionLibraryManager";
 import { Box, CircularProgress, Typography, Paper, Button } from "@mui/material";
 import LockIcon from "@mui/icons-material/Lock";
@@ -21,9 +17,6 @@ const GlobalQuestionLibraryPage: React.FC = () => {
   const dispatch = useAppDispatch();
   const [verifyingPasscode, setVerifyingPasscode] = useState(false);
   const [passcodeError, setPasscodeError] = useState<string | null>(null);
-  
-  const [editingQuestion, setEditingQuestion] =
-    useState<QuestionBankItem | null>(null);
 
   // Authenticate Passcode
   useEffect(() => {
@@ -31,6 +24,11 @@ const GlobalQuestionLibraryPage: React.FC = () => {
     const passcode = queryParams.get("passcode");
     
     if (passcode) {
+      // Take the passcode out of the address bar (and browser history) right away,
+      // whether or not it turns out to be valid.
+      setVerifyingPasscode(true);
+      navigate("/admin/questions", { replace: true });
+
       const authWithPasscode = async () => {
         setVerifyingPasscode(true);
         setPasscodeError(null);
@@ -50,9 +48,7 @@ const GlobalQuestionLibraryPage: React.FC = () => {
             }
           );
           const data = await res.json();
-          if (res.ok && data.success) {
-            navigate("/admin/questions", { replace: true });
-          } else {
+          if (!(res.ok && data.success)) {
             setPasscodeError(data.error || data.message || "Authentication failed");
           }
         } catch (err: any) {
@@ -63,16 +59,12 @@ const GlobalQuestionLibraryPage: React.FC = () => {
       };
       authWithPasscode();
     }
-  }, [location.search, navigate]);
+  }, [location.search, navigate, dispatch]);
 
-  const { data: foldersResponse, error: foldersError } = useFetchQuestionFoldersQuery(undefined, {
+  // Only used to detect a missing/invalid super admin login.
+  const { error: foldersError } = useFetchQuestionFoldersQuery(undefined, {
     skip: verifyingPasscode || !!passcodeError || new URLSearchParams(location.search).has("passcode"),
   });
-
-  const folders = useMemo(() => {
-    const apiFolders = foldersResponse?.data?.folders || [];
-    return ["General", ...apiFolders.filter((folder: string) => folder !== "General")];
-  }, [foldersResponse]);
 
   if (verifyingPasscode) {
     return (
@@ -140,17 +132,6 @@ const GlobalQuestionLibraryPage: React.FC = () => {
         showSaveButton={false}
         selectedQuestionIds={NO_SESSION_QUESTIONS}
         isSuperAdmin
-      />
-
-      {/* Editor dialog works independently of sessions */}
-      <QuestionEditorDialog
-        open={Boolean(editingQuestion)}
-        onClose={() => setEditingQuestion(null)}
-        folders={folders}
-        defaultFolder={editingQuestion?.folder || "General"}
-        mode="edit"
-        initialQuestion={editingQuestion}
-        onSaved={() => {}}
       />
     </>
   );

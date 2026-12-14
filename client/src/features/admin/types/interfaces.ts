@@ -144,8 +144,10 @@ export interface HeaderData {
   sessionName?: string;
   teamsRegistered?: number;
   totalTeams?: number;
-  teamMode?: "NUMBER" | "COLOR";
+  teamMode?: "NUMBER" | "COLOR" | "CUSTOM";
   colorTeams?: number[];
+  /** CUSTOM mode: admin-typed names, each with its permanent team number. */
+  customTeams?: { number: number; name: string }[];
   currentQuestion?: number;
   totalQuestions?: number;
   gameMode?: "BUZZER_BATTLE" | "SPIN_WHEEL" | null;

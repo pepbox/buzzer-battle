@@ -182,12 +182,20 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
   const presetDiameter = maxDiameter ?? sizeMap[size] ?? 360;
   const fitLimits = [presetDiameter];
   if (available.width > 0) fitLimits.push(available.width - 8);
-  if (size === "auto" && available.height > 0) fitLimits.push(available.height);
+  if (size === "auto" && available.height > 0) {
+    fitLimits.push(available.height);
+    // Above 480px the pointer headroom grows with the wheel (see `scale`), so a
+    // large wheel also has to leave room for it: d + 16 * d / 480 <= height + 16.
+    fitLimits.push(((available.height + 16) * 30) / 31);
+  }
   const diameter = Math.max(
     MIN_DIAMETER,
     Math.floor(Math.min(...fitLimits)),
   );
   const radius = diameter / 2;
+  // Rim, pegs, hub and pointer were drawn for wheels up to 480px; grow them with
+  // bigger wheels (e.g. the presenter screen) so they keep their proportions.
+  const scale = Math.max(1, diameter / 480);
 
   const validSegments = segments && segments.length > 0 ? segments : ["No Categories"];
   const numSegments = validSegments.length;
@@ -207,7 +215,8 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
     if (labelCacheRef.current?.key === key) return labelCacheRef.current.layouts;
 
     const maxWidth = labelOuter - labelInner;
-    const maxFont = Math.min(24, diameter / 14);
+    // 24px cap up to a 480px wheel; bigger wheels get bigger labels.
+    const maxFont = Math.min(Math.max(24, diameter / 20), diameter / 14);
     const layouts = validSegments.map((label) => {
       // Arc width available at the label's middle; a single segment has no limit.
       const midRadius = labelOuter - maxWidth * 0.35;
@@ -276,7 +285,14 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
       ctx.save();
       const textAngle = angle + arcSize / 2;
       ctx.rotate(textAngle);
-      ctx.textAlign = "right";
+      // A label pointing into the left half of the screen would read upside down:
+      // turn it 180° and draw it from the rim inwards so it stays upright.
+      const screenAngle =
+        (((textAngle + rotationRad) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      const flipLabel = screenAngle > Math.PI / 2 && screenAngle < (3 * Math.PI) / 2;
+      if (flipLabel) ctx.rotate(Math.PI);
+      const labelX = flipLabel ? -labelOuter : labelOuter;
+      ctx.textAlign = flipLabel ? "left" : "right";
       ctx.textBaseline = "middle";
       const { lines, fontSize } = labelLayouts[i];
       ctx.font = `800 ${fontSize}px ${LABEL_FONT}`;
@@ -287,8 +303,8 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
       const lineHeight = fontSize * 1.15;
       lines.forEach((line, lineIndex) => {
         const y = (lineIndex - (lines.length - 1) / 2) * lineHeight;
-        ctx.strokeText(line, labelOuter, y);
-        ctx.fillText(line, labelOuter, y);
+        ctx.strokeText(line, labelX, y);
+        ctx.fillText(line, labelX, y);
       });
       ctx.restore();
     }
@@ -296,13 +312,13 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
     // Outer wheel border & studs/pegs
     ctx.beginPath();
     ctx.arc(0, 0, wheelRadius, 0, 2 * Math.PI);
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 8 * scale;
     ctx.strokeStyle = "#1e293b"; // Dark slate ring
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(0, 0, wheelRadius + 4, 0, 2 * Math.PI);
-    ctx.lineWidth = 2;
+    ctx.arc(0, 0, wheelRadius + 4 * scale, 0, 2 * Math.PI);
+    ctx.lineWidth = 2 * scale;
     ctx.strokeStyle = "#f59e0b"; // Golden accent ring
     ctx.stroke();
 
@@ -310,10 +326,10 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
     const totalPegs = Math.max(12, numSegments * 2);
     for (let p = 0; p < totalPegs; p++) {
       const pegAngle = (p * 2 * Math.PI) / totalPegs;
-      const pegX = (wheelRadius + 2) * Math.cos(pegAngle);
-      const pegY = (wheelRadius + 2) * Math.sin(pegAngle);
+      const pegX = (wheelRadius + 2 * scale) * Math.cos(pegAngle);
+      const pegY = (wheelRadius + 2 * scale) * Math.sin(pegAngle);
       ctx.beginPath();
-      ctx.arc(pegX, pegY, 3, 0, 2 * Math.PI);
+      ctx.arc(pegX, pegY, 3 * scale, 0, 2 * Math.PI);
       ctx.fillStyle = "#ffffff";
       ctx.shadowColor = "rgba(0,0,0,0.5)";
       ctx.shadowBlur = 2;
@@ -330,7 +346,7 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
     ctx.arc(0, 0, hubRadius, 0, 2 * Math.PI);
     ctx.fillStyle = hubGrad;
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3 * scale;
     ctx.strokeStyle = "#f59e0b";
     ctx.stroke();
 
@@ -340,7 +356,7 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
   // Re-draw when segments or rotation changes
   useEffect(() => {
     drawWheel(currentRotation);
-  }, [segments, currentRotation, diameter]);
+  }, [segments, currentRotation, diameter, scale]);
 
   // Cubic ease-out calculation
   const easeOutCubic = (t: number): number => {
@@ -435,7 +451,7 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
           position: "relative",
           width: diameter,
           height: diameter,
-          mt: 2, // room for the pointer so it never overlaps content above
+          mt: `${16 * scale}px`, // room for the pointer so it never overlaps content above
           flexShrink: 0,
           borderRadius: "50%",
           boxShadow: localSpinning
@@ -448,14 +464,14 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
         <Box
           sx={{
             position: "absolute",
-            top: -12,
+            top: -12 * scale,
             left: "50%",
             transform: "translateX(-50%)",
             width: 0,
             height: 0,
-            borderLeft: "16px solid transparent",
-            borderRight: "16px solid transparent",
-            borderTop: "32px solid #ef4444", // Vibrant red pointer
+            borderLeft: `${16 * scale}px solid transparent`,
+            borderRight: `${16 * scale}px solid transparent`,
+            borderTop: `${32 * scale}px solid #ef4444`, // Vibrant red pointer
             filter: "drop-shadow(0px 4px 6px rgba(0,0,0,0.4))",
             zIndex: 10,
             transition: localSpinning ? "transform 0.08s ease" : "none",
@@ -466,11 +482,11 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
         <Box
           sx={{
             position: "absolute",
-            top: -16,
+            top: -16 * scale,
             left: "50%",
             transform: "translateX(-50%)",
-            width: 14,
-            height: 14,
+            width: 14 * scale,
+            height: 14 * scale,
             borderRadius: "50%",
             bgcolor: "#fbbf24",
             border: "2px solid #ffffff",

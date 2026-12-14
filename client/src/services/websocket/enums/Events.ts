@@ -2,9 +2,6 @@ export enum Events {
   // Buzzer Battle Events
   GAME_STATE_CHANGED = "game-state-changed",
   BUZZER_PRESSED = "buzzer-pressed",
-  BUZZER_PRESSED_SUCCESS = "buzzer-pressed-success",
-  BUZZER_ERROR = "buzzer-error",
-  PRESS_BUZZER = "press-buzzer",
   TIME_SYNC = "time-sync",
 
   // Team Management Events
@@ -22,8 +19,6 @@ export enum Events {
   ANSWER_MARKED_CORRECT = "answer-marked-correct", // When admin marks answer correct
   ANSWER_MARKED_WRONG = "answer-marked-wrong", // When admin marks answer wrong
   SECOND_CHANCE = "second-chance", // When 2nd team gets a chance
-  QUESTION_PASSED = "question-passed", // When admin passes question to next team
-  SHOW_LEADERBOARD = "show-leaderboard", // When admin triggers leaderboard view
   SHOW_ANSWER = "show-answer", // When admin reveals current answer to all users
 
   // Session Events
@@ -32,10 +27,8 @@ export enum Events {
   HINT_REVEALED = "hint-revealed",
   QUESTION_SETTINGS_UPDATED = "question-settings-updated",
   TEAM_ROLE_UPDATED = "team-role-updated",
-  SPIN_PASS_PENDING = "spin-pass-pending",
   SPIN_PASS_SELECT = "spin-pass-select",
   SPIN_PASS_ERROR = "spin-pass-error",
-  GAME_MODE_SELECTED = "game-mode-selected",
 
   // Spin Wheel Events
   SPIN_ROUND_STARTED = "spin-round-started",

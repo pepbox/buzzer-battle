@@ -108,7 +108,8 @@ const QuestionRoundPage: React.FC = () => {
     );
 
   // Fetch leaderboard and session data to resolve team names and mode
-  const { data: leaderboardData } = useFetchOverallLeaderboardQuery();
+  const { data: leaderboardData, isLoading: isLeaderboardLoading } =
+    useFetchOverallLeaderboardQuery();
   const { data: sessionData } = useFetchSessionQuery();
   // gameMode is authoritative; `spinWheelState` always exists on the game state
   // (Mongoose defaults), so its presence alone does not imply spin-wheel mode.
@@ -136,25 +137,6 @@ const QuestionRoundPage: React.FC = () => {
 
   // Track current question index to detect changes
   const previousQuestionIndexRef = useRef<number | undefined>(undefined);
-
-  // Shared state: Is anyone currently marked wrong but we're still in the answering/idle phase?
-  const [isWaitingAfterWrong, setIsWaitingAfterWrong] = useState(false);
-
-  // Persistence for isWaitingAfterWrong
-  useEffect(() => {
-    if (sessionId && currentQuestionIndex !== undefined) {
-      const waitKey = `isWaitingAfterWrong_${sessionId}_${currentQuestionIndex}`;
-      const saved = sessionStorage.getItem(waitKey);
-      if (saved) setIsWaitingAfterWrong(JSON.parse(saved));
-    }
-  }, [sessionId, currentQuestionIndex]);
-
-  useEffect(() => {
-    if (sessionId && currentQuestionIndex !== undefined) {
-      const waitKey = `isWaitingAfterWrong_${sessionId}_${currentQuestionIndex}`;
-      sessionStorage.setItem(waitKey, JSON.stringify(isWaitingAfterWrong));
-    }
-  }, [isWaitingAfterWrong, sessionId, currentQuestionIndex]);
 
   // Load from session storage to avoid losing state on refresh
   useEffect(() => {
@@ -231,7 +213,6 @@ const QuestionRoundPage: React.FC = () => {
     const handleAnswerMarkedWrong = (data: any) => {
       console.log("❌ Answer marked wrong by admin:", data);
 
-      setIsWaitingAfterWrong(true);
       const myId = teamRef.current?._id || (teamRef.current as any)?.id;
       const isMyTeam = isSameTeam(data?.teamId, myId);
       const targetTeamName =
@@ -251,10 +232,6 @@ const QuestionRoundPage: React.FC = () => {
       }
     };
 
-    const handleTeamSelected = () => {
-      setIsWaitingAfterWrong(false);
-    };
-
     const handleGameStateChanged = (data: any) => {
       console.log("🎮 Game state changed:", data.gameStatus);
 
@@ -272,19 +249,8 @@ const QuestionRoundPage: React.FC = () => {
       // New question/turn: reset status. Navigation is left to GameStateRouter
       // (single source of truth for which screen the player sees).
       if (data.gameStatus === "buzzer_round" || data.gameStatus === "spin_round") {
-        setIsWaitingAfterWrong(false);
         setAnswerStatus(null);
         setAnswerResult(null);
-      }
-    };
-
-    const handleQuestionPassed = (data: any) => {
-      console.log("🔄 Question passed to next team:", data);
-
-      // If current team was passed (they answered wrong), navigate to waiting
-      const myId = teamRef.current?._id || (teamRef.current as any)?.id;
-      if (isSameTeam(data?.previousTeamId, myId)) {
-        navigate(`/game/${sessionId}/buzzer-leaderboard`);
       }
     };
 
@@ -299,8 +265,6 @@ const QuestionRoundPage: React.FC = () => {
     );
     websocketService.on(Events.ANSWER_MARKED_WRONG, handleAnswerMarkedWrong);
     websocketService.on(Events.GAME_STATE_CHANGED, handleGameStateChanged);
-    websocketService.on(Events.QUESTION_PASSED, handleQuestionPassed);
-    websocketService.on(Events.TEAM_SELECTED, handleTeamSelected);
     websocketService.on(Events.HINT_REVEALED, handleHintRevealed);
 
     return () => {
@@ -310,8 +274,6 @@ const QuestionRoundPage: React.FC = () => {
       );
       websocketService.off(Events.ANSWER_MARKED_WRONG, handleAnswerMarkedWrong);
       websocketService.off(Events.GAME_STATE_CHANGED, handleGameStateChanged);
-      websocketService.off(Events.QUESTION_PASSED, handleQuestionPassed);
-      websocketService.off(Events.TEAM_SELECTED, handleTeamSelected);
       websocketService.off(Events.HINT_REVEALED, handleHintRevealed);
     };
   }, [team?._id, sessionId, navigate, answerStatus, isAnsweringTeam, answeringTeamName]);
@@ -366,6 +328,8 @@ const QuestionRoundPage: React.FC = () => {
 
   const isNoBuzzerQuestion = (gameState as any)?.isNoBuzzerQuestion;
   const isHiddenQuestion = activeQuestion.hideFromUsers === true;
+  const isHiddenOnPresenterToo =
+    String(gameState?.presenterHiddenQuestionId ?? "") === String(activeQuestion._id);
 
   // No-buzzer question: the host picks a team first, then the question is shown.
   // (The server also withholds the question content during this phase.)
@@ -398,7 +362,9 @@ const QuestionRoundPage: React.FC = () => {
       const eligibleTeams = (leaderboardData?.data?.leaderboard || [])
         .filter((t) => !attempted.has(normalizeId(t._id)))
         .sort((a, b) => (a.teamNumber ?? 0) - (b.teamNumber ?? 0));
-      return <SpinPassPicker teams={eligibleTeams} />;
+      return (
+        <SpinPassPicker teams={eligibleTeams} isLoading={isLeaderboardLoading} />
+      );
     }
 
     return (
@@ -464,7 +430,9 @@ const QuestionRoundPage: React.FC = () => {
     id: activeQuestion._id,
     isHiddenPlaceholder: isHiddenQuestion,
     text: isHiddenQuestion
-      ? "Question is visible on the presenter screen."
+      ? isHiddenOnPresenterToo
+        ? "Question is hidden. Listen to the host."
+        : "Question is visible on the presenter screen."
       : activeQuestion.questionContent?.text || activeQuestion.questionText,
     image: isHiddenQuestion ? undefined : activeQuestion.questionImage,
     video: isHiddenQuestion ? undefined : activeQuestion.quetionVideo,

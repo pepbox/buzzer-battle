@@ -73,14 +73,6 @@ export const buzzerApi = api.injectEndpoints({
       providesTags: ['BuzzerLeaderboard'],
     }),
 
-    fetchBuzzerLeaderboardByQuestion: builder.query<BuzzerLeaderboardResponse, string>({
-      query: (questionId) => ({
-        url: `/buzzer/leaderboard/${questionId}`,
-        method: 'GET',
-      }),
-      providesTags: ['BuzzerLeaderboard'],
-    }),
-
     fetchBuzzerStats: builder.query<BuzzerStatsResponse, void>({
       query: () => ({
         url: '/buzzer/stats',
@@ -95,8 +87,6 @@ export const {
   usePressBuzzerMutation,
   useFetchBuzzerLeaderboardQuery,
   useLazyFetchBuzzerLeaderboardQuery,
-  useFetchBuzzerLeaderboardByQuestionQuery,
-  useLazyFetchBuzzerLeaderboardByQuestionQuery,
   useFetchBuzzerStatsQuery,
   useLazyFetchBuzzerStatsQuery,
 } = buzzerApi;

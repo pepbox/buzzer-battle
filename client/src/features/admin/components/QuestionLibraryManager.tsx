@@ -18,6 +18,7 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  Pagination,
   Paper,
   TextField,
   Typography,
@@ -92,6 +93,9 @@ const MY_QUESTIONS_FOLDER = "My Questions";
 const LOCKED_REMOVE_MESSAGE =
   "Questions that were already played or are live can't be removed during a game.";
 
+/** Server caps a page at 100 questions (question.service fetchAllQuestions). */
+const QUESTIONS_PAGE_SIZE = 100;
+
 const QuestionLibraryManager: React.FC<QuestionLibraryManagerProps> = ({
   selectedQuestionIds: selectedQuestionIdsProp,
   onQuestionsSaved,
@@ -157,6 +161,12 @@ const QuestionLibraryManager: React.FC<QuestionLibraryManagerProps> = ({
   } = useFetchQuestionFoldersQuery();
 
   const isMyQuestionsFilter = selectedFolder === MY_QUESTIONS_FILTER;
+  // The page belongs to one search/folder/sort; changing any of them starts again at
+  // page 1 in the same render (no request for a stale page).
+  const filterKey = `${debouncedSearch}\u0000${selectedFolder}\u0000${sort}`;
+  const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (value: number) => setPageState({ key: filterKey, page: value });
   const queryArgs = useMemo(
     () => ({
       search: debouncedSearch || undefined,
@@ -167,11 +177,12 @@ const QuestionLibraryManager: React.FC<QuestionLibraryManagerProps> = ({
         ? {}
         : { scope: isMyQuestionsFilter ? ("mine" as const) : ("all" as const) }),
       sort,
-      page: 1,
-      limit: 200,
+      page,
+      limit: QUESTIONS_PAGE_SIZE,
     }),
-    [debouncedSearch, selectedFolder, sort, isMyQuestionsFilter, isSuperAdmin],
+    [debouncedSearch, selectedFolder, sort, isMyQuestionsFilter, isSuperAdmin, page],
   );
+
 
   const {
     data: questionBankResponse,
@@ -262,6 +273,7 @@ const QuestionLibraryManager: React.FC<QuestionLibraryManagerProps> = ({
   const totalQuestions =
     questionBankResponse?.data?.pagination?.total ?? questionBank.length;
   const visibleQuestionsCount = questionBank.length;
+  const pageCount = Math.max(1, Math.ceil(totalQuestions / QUESTIONS_PAGE_SIZE));
   const currentSessionQuestionIds =
     sessionResponse?.data?.questions ?? EMPTY_IDS;
   // Content-based key so a new-but-equal array (inline prop / refetch) doesn't
@@ -972,6 +984,7 @@ const QuestionLibraryManager: React.FC<QuestionLibraryManagerProps> = ({
 
           <Typography variant="body2" color="text.secondary">
             Showing {visibleQuestionsCount} out of {totalQuestions} questions
+            {pageCount > 1 ? ` (page ${page} of ${pageCount})` : ""}
           </Typography>
 
           <Box
@@ -1145,6 +1158,16 @@ const QuestionLibraryManager: React.FC<QuestionLibraryManagerProps> = ({
                   />
                 ))}
               </List>
+            )}
+            {pageCount > 1 && (
+              <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+                <Pagination
+                  count={pageCount}
+                  page={Math.min(page, pageCount)}
+                  onChange={(_, value) => setPage(value)}
+                  color="primary"
+                />
+              </Box>
             )}
           </Box>
         </Box>

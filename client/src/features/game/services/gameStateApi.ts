@@ -32,6 +32,8 @@ export interface GameState {
   isNoBuzzerQuestion?: boolean;
   awaitingTeamSelection?: boolean;
   spinHideQuestion?: boolean;
+  /** Question hidden on the presenter screen only (that question alone). */
+  presenterHiddenQuestionId?: string | null;
   /** Spin wheel pass: team whose captain picks the next team (id or populated team). */
   spinPassPickerTeam?: string | { _id: string; teamName?: string; teamNumber?: number } | null;
   /** Teams that already attempted the current question. */

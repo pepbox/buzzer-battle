@@ -51,6 +51,7 @@ import {
   useSpinPass,
   useRetireSpinQuestion,
   useEndGame,
+  useShowQuestionToAll,
 } from "../services/adminRemoteApi";
 import {
   useFetchTeamDashboardQuery,
@@ -103,7 +104,6 @@ const RemoteControl: React.FC = () => {
     "success" | "error" | "info"
   >("success");
   const [showAnswerModalOpen, setShowAnswerModalOpen] = useState(false);
-  const [isAnswerShown, setIsAnswerShown] = useState(false);
   const [teamListModalType, setTeamListModalType] = useState<
     "pressed" | "remaining" | null
   >(null);
@@ -250,9 +250,24 @@ const RemoteControl: React.FC = () => {
       return;
     }
 
+    // Reorder only among the movable slots: locked (played/live) questions keep their
+    // exact index, otherwise the server rejects the new order with a 409.
+    const movableSlots = localQuestionsList
+      .map((item, index) => (isQuestionItemMovable(item) ? index : -1))
+      .filter((index) => index >= 0);
+    const fromPos = movableSlots.indexOf(draggedItemIndex);
+    const toPos = movableSlots.indexOf(targetIndex);
+    if (fromPos < 0 || toPos < 0) {
+      setDraggedItemIndex(null);
+      return;
+    }
+    const movableItems = movableSlots.map((index) => localQuestionsList[index]);
+    const [draggedItem] = movableItems.splice(fromPos, 1);
+    movableItems.splice(toPos, 0, draggedItem);
     const newList = [...localQuestionsList];
-    const [draggedItem] = newList.splice(draggedItemIndex, 1);
-    newList.splice(targetIndex, 0, draggedItem);
+    movableSlots.forEach((slot, i) => {
+      newList[slot] = movableItems[i];
+    });
 
     setLocalQuestionsList(newList);
     setDraggedItemIndex(null);
@@ -294,7 +309,8 @@ const RemoteControl: React.FC = () => {
   const gameStarted =
     currentQuestionIndex >= 0 ||
     gameStatus !== "paused" ||
-    Boolean(gameState?.pausedFromStatus);
+    Boolean(gameState?.pausedFromStatus) ||
+    session?.status === "playing";
 
   // Server sets answerMarked after Correct/Wrong for the current team; a second
   // mark is rejected (409) until a new team answers or the question changes.
@@ -305,6 +321,15 @@ const RemoteControl: React.FC = () => {
   // Battle: Pass becomes available). In Spin Wheel a Wrong moves the game to idle,
   // and a pass to the next team arrives as answering + answerMarked=false.
   const answerWasMarkedWrong = gameStatus === "answering" && answerMarked;
+
+  // Is the answer currently revealed to players? Same rule the server uses for
+  // GET /questions/current, so it survives a reload of this page.
+  const isAnswerShown =
+    gameStatus === "idle" &&
+    currentQuestionIndex >= 0 &&
+    !gameState?.awaitingTeamSelection &&
+    !gameState?.spinPassPickerTeam &&
+    !gameState?.answerWithheld;
 
   const currentAnsweringTeamRaw = gameState?.currentAnsweringTeam;
 
@@ -344,9 +369,29 @@ const RemoteControl: React.FC = () => {
 
   const buzzerStats = buzzerStatsCache || buzzerStatsData?.data;
 
-  // Check if 2nd team exists in buzzer leaderboard
+  // RTK Query throws if a skipped query is refetched (error #38). Socket events can
+  // arrive before this component's own game state catches up, while the query is
+  // still skipped; it then fetches by itself once it is no longer skipped.
+  const safeRefetch = <T,>(refetch: () => T): T | undefined => {
+    try {
+      return refetch();
+    } catch {
+      return undefined;
+    }
+  };
+
+  // Pass is possible while a buzzed team has not attempted this question yet
+  // (mirrors the server's PASS_TO_SECOND_TEAM check).
   const buzzerLeaderboard = buzzerLeaderboardData?.data?.leaderboard || [];
-  const canPassToSecondTeam = buzzerLeaderboard.length >= 2;
+  const attemptedOnServer = new Set(
+    (gameState?.teamsWhoAnsweredThisQuestion || []).map((id: any) =>
+      String(id?._id ?? id),
+    ),
+  );
+  const canPassToSecondTeam = buzzerLeaderboard.some((entry: any) => {
+    const id = String(entry.teamId?._id ?? entry.teamId);
+    return id !== String(currentAnsweringTeamId) && !attemptedOnServer.has(id);
+  });
 
   const pressedTeamIds = new Set(
     buzzerLeaderboard.map((entry: any) => String(entry.teamId)),
@@ -375,7 +420,6 @@ const RemoteControl: React.FC = () => {
     setBuzzerStatsCache(null);
     setSelectedTeamIdForNoBuzzer("");
     setAttemptedTeamIds([]);
-    setIsAnswerShown(false);
   }, [currentQuestionId]);
 
   // Ensure keepBuzzer/question metadata stays fresh when question index changes.
@@ -446,12 +490,9 @@ const RemoteControl: React.FC = () => {
 
     const handleGameStateChanged = (data: any) => {
       if (data.gameStatus === "buzzer_round") {
-        setIsAnswerShown(false);
         // Clear cache and refetch buzzer stats when buzzer round starts
         setBuzzerStatsCache(null);
-        if (refetchBuzzerStats) {
-          refetchBuzzerStats();
-        }
+        safeRefetch(refetchBuzzerStats);
       }
 
       // In no-buzzer flow, returning to IDLE after wrong answer should show dropdown again.
@@ -459,22 +500,14 @@ const RemoteControl: React.FC = () => {
         setSelectedTeamIdForNoBuzzer("");
       }
 
-      if (data?.forceAnswerReveal) {
-        setIsAnswerShown(true);
-      }
-
       // Always refresh current question metadata on game state transitions.
-      refetchCurrentQuestion();
-    };
-
-    const handleShowAnswerEvent = () => {
-      setIsAnswerShown(true);
+      safeRefetch(refetchCurrentQuestion);
     };
 
     const handleBuzzerPressed = () => {
       // Update buzzer stats in real-time when a team presses buzzer
-      if (gameStatus === "buzzer_round" && refetchBuzzerStats) {
-        refetchBuzzerStats().then((result: any) => {
+      if (gameStatus === "buzzer_round") {
+        safeRefetch(refetchBuzzerStats)?.then((result: any) => {
           if (result.data?.data) {
             setBuzzerStatsCache(result.data.data);
           }
@@ -504,7 +537,6 @@ const RemoteControl: React.FC = () => {
     websocketService.on(Events.ANSWER_MARKED_WRONG, handleAnswerMarkedWrong);
     websocketService.on(Events.GAME_STATE_CHANGED, handleGameStateChanged);
     websocketService.on(Events.BUZZER_PRESSED, handleBuzzerPressed);
-    websocketService.on(Events.SHOW_ANSWER, handleShowAnswerEvent);
     websocketService.on(Events.WHEEL_SPIN_TRIGGERED, handleWheelSpinTriggered);
     websocketService.on(Events.WHEEL_LANDED, handleWheelLanded);
     websocketService.on(Events.CATEGORY_EXHAUSTED, handleCategoryExhausted);
@@ -518,7 +550,6 @@ const RemoteControl: React.FC = () => {
       websocketService.off(Events.ANSWER_MARKED_WRONG, handleAnswerMarkedWrong);
       websocketService.off(Events.GAME_STATE_CHANGED, handleGameStateChanged);
       websocketService.off(Events.BUZZER_PRESSED, handleBuzzerPressed);
-      websocketService.off(Events.SHOW_ANSWER, handleShowAnswerEvent);
       websocketService.off(Events.WHEEL_SPIN_TRIGGERED, handleWheelSpinTriggered);
       websocketService.off(Events.WHEEL_LANDED, handleWheelLanded);
       websocketService.off(Events.CATEGORY_EXHAUSTED, handleCategoryExhausted);
@@ -551,7 +582,6 @@ const RemoteControl: React.FC = () => {
     try {
       await showAnswer().unwrap();
       setShowAnswerModalOpen(false);
-      setIsAnswerShown(true);
       showSnackbar("Answer revealed to all users and presenter", "success");
     } catch (error: any) {
       setShowAnswerModalOpen(false);
@@ -844,6 +874,28 @@ const RemoteControl: React.FC = () => {
   };
 
   // Live toggle for the question currently on screen (this session only).
+  // "Show question to all": un-hide the live question for players and the presenter.
+  const { showQuestionToAll, isLoading: isShowingQuestionToAll } =
+    useShowQuestionToAll();
+  const currentQuestionHiddenOnPresenter =
+    Boolean(currentQuestionId) &&
+    String(gameState?.presenterHiddenQuestionId ?? "") === String(currentQuestionId);
+  const isQuestionHiddenAnywhere =
+    currentQuestionHidden || currentQuestionHiddenOnPresenter;
+  const hasLiveQuestionForVisibility =
+    Boolean(currentQuestionId) &&
+    currentQuestionIndex >= 0 &&
+    !gameEnded &&
+    gameStatus !== "spin_round";
+  const handleShowQuestionToAll = async () => {
+    try {
+      await showQuestionToAll().unwrap();
+      showSnackbar("Question is now visible to everyone.", "success");
+    } catch (error: any) {
+      showSnackbar(error?.data?.message || "Failed to show the question", "error");
+    }
+  };
+
   const handleToggleCurrentQuestionHide = async (hide: boolean) => {
     if (!currentQuestionId) return;
     try {
@@ -1243,7 +1295,18 @@ const RemoteControl: React.FC = () => {
           )}
 
           {/* Spin Wheel Turn Selector */}
-          {isSpinWheelMode && gameStatus !== "answering" && !isSpinPassPhase && (
+          {isSpinWheelMode && !gameStarted && !gameEnded && (
+            <Alert severity="info" sx={{ mx: 2, mb: 2 }}>
+              Press <strong>Start Game</strong> on the Dashboard to begin. You can
+              pick the first team to spin after that.
+            </Alert>
+          )}
+
+          {isSpinWheelMode &&
+            gameStarted &&
+            gameStatus !== "answering" &&
+            gameStatus !== "paused" &&
+            !isSpinPassPhase && (
             <Paper
               variant="outlined"
               sx={{
@@ -1402,6 +1465,49 @@ const RemoteControl: React.FC = () => {
                 onChange={(e) => handleToggleCurrentQuestionHide(e.target.checked)}
                 color="warning"
               />
+            </Paper>
+          )}
+
+          {/* Question visibility: where the live question is hidden + "Show question to all" */}
+          {hasLiveQuestionForVisibility && (
+            <Paper
+              variant="outlined"
+              sx={{
+                mx: 2,
+                mt: 2,
+                p: 2,
+                borderRadius: "12px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 2,
+                borderColor: isQuestionHiddenAnywhere ? "#f59e0b" : "#e2e8f0",
+                backgroundColor: isQuestionHiddenAnywhere ? "#fffdf5" : "#ffffff",
+              }}
+            >
+              <Box>
+                <Typography variant="subtitle2" fontWeight={700}>
+                  Question visibility
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {currentQuestionHidden && currentQuestionHiddenOnPresenter
+                    ? "Hidden from players and on the presenter."
+                    : currentQuestionHidden
+                      ? "Hidden from players."
+                      : currentQuestionHiddenOnPresenter
+                        ? "Hidden on the presenter."
+                        : "Visible to everyone."}
+                </Typography>
+              </Box>
+              <Button
+                variant="contained"
+                size="small"
+                onClick={handleShowQuestionToAll}
+                disabled={!isQuestionHiddenAnywhere || isShowingQuestionToAll}
+                sx={{ flexShrink: 0, fontWeight: 700, textTransform: "none" }}
+              >
+                {isShowingQuestionToAll ? "Showing..." : "Show question to all"}
+              </Button>
             </Paper>
           )}
 
@@ -1579,6 +1685,7 @@ const RemoteControl: React.FC = () => {
             canPassToSecondTeam={!isSpinWheelMode && canPassToSecondTeam}
             hasFastestTeam={!isSpinWheelMode && !!buzzerStats?.fastestTeam}
             isAnswerShown={isAnswerShown}
+            gameStarted={gameStarted}
             isLoading={isAnyLoading}
             answerMarked={answerMarked}
             lastAnswerWasWrong={answerWasMarkedWrong}

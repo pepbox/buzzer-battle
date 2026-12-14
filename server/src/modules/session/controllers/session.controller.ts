@@ -6,13 +6,12 @@ import { SessionStatus } from "../types/enums";
 import SessionService from "../services/session.service";
 import { SessionEmitters } from "../../../services/socket/sessionEmitters";
 import { Events } from "../../../services/socket/enums/Events";
-import AdminServices from "../../admin/services/admin.service";
 import FileService from "../../files/services/fileService";
-import axios from "axios";
 // import PlayerService from "../../players/services/player.service";
 // import { Player } from "../../players/models/player.model";
 import { QuestionResponse } from "../../questions/models/question.response.model";
 import { Team } from "../../teams/models/team.model";
+import { normalizeCustomTeams } from "../customTeams";
 import {
     applyQuestionFlags,
     seedSessionQuestionSettings,
@@ -26,11 +25,8 @@ import {
     loadQuestionLockContext,
 } from "../questionLock";
 
-
 const sessionService = new SessionService();
-const adminService = new AdminServices();
 // const playerService = new PlayerService(Player);
-
 
 export const updateSession = async (
     req: Request,
@@ -57,6 +53,7 @@ export const updateSession = async (
             "numberOfTeams",
             "teamMode",
             "colorTeams",
+            "customTeams",
         ] as const;
         const updateData: Partial<ISession> = {};
         for (const field of UPDATABLE_FIELDS) {
@@ -104,6 +101,66 @@ export const updateSession = async (
             }
         }
 
+        // Team setup is fixed once the game has started (Start Game syncs
+        // numberOfTeams to the teams that actually joined).
+        if (
+            updateData.numberOfTeams !== undefined ||
+            updateData.teamMode !== undefined ||
+            updateData.colorTeams !== undefined ||
+            updateData.customTeams !== undefined
+        ) {
+            const sessionForTeams = await Session.findById(sessionId).select("status gameMode");
+            if (!sessionForTeams) {
+                return next(new AppError("Session not found.", 404));
+            }
+            const lockCtx = await loadQuestionLockContext(sessionForTeams);
+            if (lockCtx.started) {
+                return next(
+                    new AppError("Teams can't be changed once the game has started.", 409)
+                );
+            }
+        }
+
+        // Custom team names: validate, give each name a permanent team number, and
+        // make sure no team that players already joined is dropped.
+        let customTeamRenames: { teamNumber: number; teamName: string }[] = [];
+        if (updateData.teamMode !== undefined &&
+            !["NUMBER", "COLOR", "CUSTOM"].includes(updateData.teamMode as string)) {
+            return next(new AppError("Invalid team mode.", 400));
+        }
+        if (updateData.teamMode === "CUSTOM") {
+            const stored = await Session.findById(sessionId).select("customTeams");
+            const normalized = normalizeCustomTeams(
+                updateData.customTeams ?? stored?.customTeams ?? [],
+                stored?.customTeams ?? [],
+            );
+            if ("error" in normalized) {
+                return next(new AppError(normalized.error, 400));
+            }
+            const joinedTeams = await Team.find({ session: sessionId }).select(
+                "teamNumber teamName",
+            );
+            for (const joined of joinedTeams) {
+                const entry = normalized.teams.find((t) => t.number === joined.teamNumber);
+                if (!entry) {
+                    return next(
+                        new AppError(
+                            `Players have already joined "${joined.teamName}", so it can't be removed.`,
+                            409,
+                        ),
+                    );
+                }
+                if (entry.name !== joined.teamName) {
+                    customTeamRenames.push({ teamNumber: joined.teamNumber, teamName: entry.name });
+                }
+            }
+            updateData.customTeams = normalized.teams;
+            updateData.numberOfTeams = normalized.teams.length;
+        } else if (updateData.customTeams !== undefined) {
+            // Names only apply in CUSTOM mode; keep the stored list for switching back.
+            delete updateData.customTeams;
+        }
+
         if (Object.keys(updateData).length === 0) {
             return next(new AppError("No updatable fields provided.", 400));
         }
@@ -125,6 +182,14 @@ export const updateSession = async (
 
         if (!updatedSession) {
             return next(new AppError("Session not found.", 404));
+        }
+
+        // Teams that joined before the names were set/changed take the new names.
+        for (const rename of customTeamRenames) {
+            await Team.updateOne(
+                { session: sessionId, teamNumber: rename.teamNumber },
+                { $set: { teamName: rename.teamName } },
+            );
         }
 
         if (Array.isArray(updateData.questions)) {
@@ -185,92 +250,6 @@ export const getSession = async (
         }
         console.error("Error fetching session:", error);
         next(new AppError("Failed to fetch session.", 500));
-    }
-};
-
-export const createSession = async (
-    req: Request,
-    res: Response,
-    next: NextFunction
-) => {
-    // try {
-    //     const { name, adminName, adminPin: password, gameConfig } = req.body;
-    //     const { numberOfTeams } = gameConfig;
-    //     const newSession = await sessionService.createSession({
-    //         name,
-    //         numberOfTeams: numberOfTeams || null,
-    //     });
-
-    //     await adminService.createAdmin({
-    //         name: adminName,
-    //         sessionId: newSession._id as Types.ObjectId,
-    //         password: password,
-    //     });
-    //     await teamService.createMultipleTeams(numberOfTeams, {
-    //         session: newSession._id as Types.ObjectId,
-    //     });
-
-    //     res.status(201).json({
-    //         message: "Session created successfully.",
-    //         data: {
-    //             sessionId: newSession._id,
-    //             adminLink: `${process.env.FRONTEND_URL}/admin/${newSession._id}/login`,
-    //             playerLink: `${process.env.FRONTEND_URL}/game/${newSession._id}`,
-    //             session: newSession,
-    //         },
-    //         success: true,
-    //     });
-    // } catch (error) {
-    //     console.error("Error creating session:", error);
-    //     next(new AppError("Failed to create session.", 500));
-    // }
-};
-
-
-export const updateSessionServer = async (
-    req: Request,
-    res: Response,
-    next: NextFunction
-) => {
-    try {
-        const { sessionId, name, adminName, adminPin: password } = req.body;
-
-        if (!sessionId) {
-            return next(new AppError("Session ID and Admin ID are required.", 400));
-        }
-
-        // Prepare session update data
-        const sessionUpdateData: Partial<ISession> = {};
-        // if (name) sessionUpdateData.name = name;
-        sessionUpdateData.updatedAt = new Date();
-
-        // Update session
-        const updatedSession = await sessionService.updateSessionById(sessionId, sessionUpdateData);
-        if (!updatedSession) {
-            return next(new AppError("Session not found.", 404));
-        }
-
-        // Prepare admin update data
-        const adminUpdateData: Partial<{ name: string; password: string }> = {};
-        if (adminName) adminUpdateData.name = adminName;
-        if (password) adminUpdateData.password = password;
-
-        let updatedAdmin = null;
-        if (Object.keys(adminUpdateData).length > 0) {
-            updatedAdmin = await adminService.updateAdmin(sessionId, adminUpdateData);
-        }
-
-        res.status(200).json({
-            message: "Session server updated successfully.",
-            data: {
-                session: updatedSession,
-                ...(updatedAdmin && { admin: updatedAdmin }),
-            },
-            success: true,
-        });
-    } catch (error) {
-        console.error("Error updating session server:", error);
-        next(new AppError("Failed to update session server.", 500));
     }
 };
 
@@ -412,7 +391,7 @@ export const getPublicSessionInfo = async (
         }
 
         const session = await Session.findById(sessionId)
-            .select("sessionName companyName companyLogo teamMode colorTeams numberOfTeams gameMode status")
+            .select("sessionName companyName companyLogo teamMode colorTeams customTeams numberOfTeams gameMode status")
             .lean();
         if (!session) {
             return next(new AppError("Session not found.", 404));
@@ -426,6 +405,7 @@ export const getPublicSessionInfo = async (
                 companyLogo: session.companyLogo ?? "",
                 teamMode: session.teamMode,
                 colorTeams: session.colorTeams ?? [],
+                customTeams: session.customTeams ?? [],
                 numberOfTeams: session.numberOfTeams ?? null,
                 gameMode: session.gameMode ?? null,
                 status: session.status,

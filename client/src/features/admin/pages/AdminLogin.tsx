@@ -17,7 +17,6 @@ import {
   selectAdminLoading,
   selectAdminError,
   clearError,
-  initializeAuth,
 } from "../services/adminSlice";
 import { RootState } from "../../../app/store";
 import { useAppSelector } from "../../../app/hooks";
@@ -53,14 +52,12 @@ const AdminLogin: React.FC = () => {
 
   const isPinComplete = pin.every((digit) => digit !== "");
 
-  // Initialize auth state and redirect if already authenticated
+  // Redirect if already authenticated
   useEffect(() => {
-    dispatch(initializeAuth());
-
     if (isAuthenticated && sessionId) {
       navigate(`/admin/${sessionId}/${destination}`);
     }
-  }, [dispatch, isAuthenticated, navigate, sessionId, destination]);
+  }, [isAuthenticated, navigate, sessionId, destination]);
 
   // Auto-focus first input on component mount
   useEffect(() => {
@@ -102,13 +99,15 @@ const AdminLogin: React.FC = () => {
       inputRefs.current[index - 1]?.focus();
     }
 
-    // Handle Enter key to submit if PIN is complete
-    if (e.key === "Enter" && isPinComplete && !isLoading) {
-      handleLogin("dashboard");
-    }
+    // Enter submits through the form's onSubmit.
   };
 
+  // The submit button's onClick and the form's onSubmit both fire on one click,
+  // so guard against sending the login twice.
+  const loginInFlightRef = useRef(false);
+
   const handleLogin = async (target: AdminDestination = "dashboard") => {
+    if (loginInFlightRef.current) return;
     // Set before the request so the post-login redirect (on isAuthenticated) uses it too.
     setDestination(target);
     const fullPin = pin.join("");
@@ -121,6 +120,7 @@ const AdminLogin: React.FC = () => {
     setLocalError("");
     dispatch(clearError());
 
+    loginInFlightRef.current = true;
     try {
       const result = await adminLogin({
         password: fullPin,
@@ -145,6 +145,8 @@ const AdminLogin: React.FC = () => {
       if (inputRefs.current[0]) {
         inputRefs.current[0].focus();
       }
+    } finally {
+      loginInFlightRef.current = false;
     }
   };
 

@@ -104,6 +104,9 @@ export const fetchDashboard = async (
           questionTimeLimit: session.questionTimeLimit,
           answerTimeLimit: session.answerTimeLimit,
           numberOfTeams: session.numberOfTeams,
+          teamMode: session.teamMode || "NUMBER",
+          colorTeams: session.colorTeams || [],
+          customTeams: session.customTeams || [],
           totalQuestions: session.questions.length,
         },
         gameState: {

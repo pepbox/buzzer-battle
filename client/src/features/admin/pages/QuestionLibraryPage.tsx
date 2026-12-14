@@ -24,7 +24,7 @@ const QuestionLibraryPage: React.FC = () => {
   const { data: allQuestionsResponse } = useFetchQuestionBankQuery({
     sort: "newest",
     page: 1,
-    limit: 500,
+    limit: 100, // server maximum; CurrentQuestionsModal fills in the rest
   });
 
   const selectedQuestionIds = sessionResponse?.data?.questions || [];

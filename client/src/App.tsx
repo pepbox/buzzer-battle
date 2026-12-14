@@ -7,7 +7,7 @@ import GlobalQuestionLibraryPage from "./features/admin/pages/GlobalQuestionLibr
 import { initializeWebSocket } from "./services/websocket/websocketConfig";
 import { websocketService } from "./services/websocket/websocketService";
 import { useAdminAuth } from "./features/admin/services/useAdminAuth";
-import { useAppSelector } from "./app/rootReducer";
+import { useAppSelector } from "./app/hooks";
 import { RootState } from "./app/store";
 import Default from "./components/ui/Default";
 import { useFetchSessionQuery } from "./features/session/services/session.api";

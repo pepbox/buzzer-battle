@@ -21,8 +21,20 @@ const sessionSchema = new Schema<ISession>({
     companyName: { type: String, default: "" },
     companyLogo: { type: String, default: "" },
     numberOfTeams: { type: Number, default: null },
-    teamMode: { type: String, enum: ['NUMBER', 'COLOR'], default: 'NUMBER' },
+    teamMode: { type: String, enum: ['NUMBER', 'COLOR', 'CUSTOM'], default: 'NUMBER' },
     colorTeams: [{ type: Number }],
+    // CUSTOM mode: admin-typed team names. `number` is the team's permanent number
+    // (what players join with), so removing one name never renumbers the others.
+    customTeams: {
+        type: [
+            {
+                _id: false,
+                number: { type: Number, required: true },
+                name: { type: String, required: true, trim: true },
+            },
+        ],
+        default: [],
+    },
     gameMode: { type: String, enum: ['BUZZER_BATTLE', 'SPIN_WHEEL'], default: null },
     // Per-session overrides of library question flags. Seeded from the library
     // when a question is added to the session; editing here never touches the library.

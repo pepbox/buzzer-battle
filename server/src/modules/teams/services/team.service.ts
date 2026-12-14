@@ -63,8 +63,12 @@ export default class TeamService {
       await team.save(options);
     } else {
       // Fetch session to determine teamName
-      const sessionDoc = await Session.findById(sessionId).select("teamMode");
+      const sessionDoc = await Session.findById(sessionId).select("teamMode customTeams");
       const teamMode = sessionDoc?.teamMode || "NUMBER";
+      const customName =
+        teamMode === "CUSTOM"
+          ? sessionDoc?.customTeams?.find((t) => t.number === Number(teamNumber))?.name
+          : undefined;
       
       const COLOR_OPTIONS: Record<number, string> = {
         1: "Red", 2: "Green", 3: "Blue", 4: "Yellow", 5: "Orange",
@@ -72,9 +76,11 @@ export default class TeamService {
         11: "Silver", 12: "Brown", 13: "Indigo", 14: "Olive Green"
       };
       
-      const derivedTeamName = teamMode === "COLOR" 
-        ? `Team ${COLOR_OPTIONS[teamNumber] || teamNumber}`
-        : `Team ${teamNumber}`;
+      const derivedTeamName = customName
+        ? customName
+        : teamMode === "COLOR"
+          ? `Team ${COLOR_OPTIONS[teamNumber] || teamNumber}`
+          : `Team ${teamNumber}`;
 
       team = new Team({
         teamNumber,
@@ -103,18 +109,6 @@ export default class TeamService {
       throw new Error("Team not found");
     }
     return team;
-  }
-
-  // Fetch team by team number and session
-  async fetchTeamByNumber(
-    teamNumber: number,
-    sessionId: Types.ObjectId | string,
-  ): Promise<ITeam | null> {
-    const query = Team.findOne({ teamNumber, session: sessionId });
-    if (this.session) {
-      query.session(this.session);
-    }
-    return await query;
   }
 
   // Fetch overall leaderboard for a session
@@ -224,30 +218,23 @@ export default class TeamService {
   // Fetch total number of teams and config in a session
   async fetchTotalTeamsInSession(
     sessionId: Types.ObjectId | string,
-  ): Promise<{ totalTeams: number; teamMode: string; colorTeams: number[] }> {
+  ): Promise<{
+    totalTeams: number;
+    teamMode: string;
+    colorTeams: number[];
+    customTeams: { number: number; name: string }[];
+  }> {
     const sessionDoc =
-      await Session.findById(sessionId).select("numberOfTeams teamMode colorTeams");
+      await Session.findById(sessionId).select("numberOfTeams teamMode colorTeams customTeams");
     if (!sessionDoc || typeof sessionDoc.numberOfTeams !== "number") {
       throw new Error("Session not found or numberOfTeams not set");
     }
     return {
       totalTeams: sessionDoc.numberOfTeams,
       teamMode: sessionDoc.teamMode || 'NUMBER',
-      colorTeams: sessionDoc.colorTeams || []
+      colorTeams: sessionDoc.colorTeams || [],
+      customTeams: (sessionDoc.customTeams || []).map((t) => ({ number: t.number, name: t.name })),
     };
-  }
-
-  // Fetch joined team numbers in a session
-  async fetchJoinedTeamNumbers(
-    sessionId: Types.ObjectId | string,
-  ): Promise<number[]> {
-    const teams = await Team.find({ session: sessionId })
-      .select("teamNumber")
-      .lean();
-    return teams
-      .map((team: any) => Number(team.teamNumber))
-      .filter((teamNumber) => Number.isInteger(teamNumber))
-      .sort((a, b) => a - b);
   }
 
   // Fetch joined teams details in a session

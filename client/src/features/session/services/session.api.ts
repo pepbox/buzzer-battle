@@ -17,8 +17,9 @@ export interface Session {
     gameMode?: 'BUZZER_BATTLE' | 'SPIN_WHEEL' | null;
     status: 'not_started' | 'playing' | 'ended';
     numberOfTeams: number | null;
-    teamMode?: 'NUMBER' | 'COLOR';
+    teamMode?: 'NUMBER' | 'COLOR' | 'CUSTOM';
     colorTeams?: number[];
+    customTeams?: { number: number; name: string }[];
     createdAt: string;
     updatedAt: string;
 }
@@ -37,6 +38,7 @@ export type PublicSessionInfo = Pick<
     | 'companyLogo'
     | 'teamMode'
     | 'colorTeams'
+    | 'customTeams'
     | 'numberOfTeams'
     | 'gameMode'
     | 'status'
@@ -57,8 +59,9 @@ export interface UpdateSessionRequest {
     gameMode?: 'BUZZER_BATTLE' | 'SPIN_WHEEL';
     status?: 'not_started' | 'playing' | 'ended';
     numberOfTeams?: number;
-    teamMode?: 'NUMBER' | 'COLOR';
+    teamMode?: 'NUMBER' | 'COLOR' | 'CUSTOM';
     colorTeams?: number[];
+    customTeams?: { number: number; name: string }[];
 }
 
 export const sessionApi = api.injectEndpoints({

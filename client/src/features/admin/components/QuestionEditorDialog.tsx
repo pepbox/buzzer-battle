@@ -34,7 +34,7 @@ import {
 } from "../utils/directUpload";
 import MediaUploadField from "./MediaUploadField";
 import { QuestionMediaItem } from "../types/interfaces";
-import { buildLinkedMediaItem } from "../utils/questionPayload";
+import { buildLinkedMediaItem } from "../utils/mediaLinks";
 
 type EditableMediaItem = QuestionMediaItem & {
   clientId: string;

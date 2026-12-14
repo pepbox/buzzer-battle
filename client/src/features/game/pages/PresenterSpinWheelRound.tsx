@@ -126,7 +126,8 @@ export const PresenterSpinWheelRound: React.FC = () => {
         backgroundPosition: "center",
         position: "relative",
         overflow: "hidden",
-        p: 3,
+        p: { xs: 2, md: 3 },
+        gap: 2,
         boxSizing: "border-box",
       }}
     >
@@ -146,9 +147,10 @@ export const PresenterSpinWheelRound: React.FC = () => {
             bgcolor: "#f59e0b",
             color: "#0f172a",
             fontWeight: 900,
-            fontSize: "1rem",
-            px: 2,
-            py: 0.5,
+            fontSize: "clamp(1rem, 1.6vw, 1.6rem)",
+            height: "auto",
+            px: 2.5,
+            py: 1,
             letterSpacing: "0.08em",
           }}
         />
@@ -157,6 +159,7 @@ export const PresenterSpinWheelRound: React.FC = () => {
           variant="h4"
           sx={{
             fontWeight: 800,
+            fontSize: "clamp(1.75rem, 3.2vw, 3.25rem)",
             color: "#ffffff",
             textAlign: "center",
             textShadow: "0 2px 10px rgba(0, 0, 0, 0.8)",
@@ -170,6 +173,7 @@ export const PresenterSpinWheelRound: React.FC = () => {
           sx={{
             color: "#cbd5e1",
             fontWeight: 500,
+            fontSize: "clamp(1rem, 1.5vw, 1.5rem)",
             textAlign: "center",
           }}
         >
@@ -181,13 +185,15 @@ export const PresenterSpinWheelRound: React.FC = () => {
         </Typography>
       </Box>
 
-      {/* Center Interactive Mirror Spin Wheel */}
+      {/* Center Mirror Spin Wheel: takes all the height left between header and pill */}
       <Box
         sx={{
           display: "flex",
           justifyContent: "center",
           alignItems: "center",
-          my: "auto",
+          flex: 1,
+          minHeight: 0,
+          width: "100%",
           zIndex: 2,
         }}
       >
@@ -196,7 +202,8 @@ export const PresenterSpinWheelRound: React.FC = () => {
           winningIndex={winningIndex}
           isSpinning={isSpinning}
           durationMs={gameState?.spinWheelState?.durationMs || 5000}
-          size="large"
+          size="auto"
+          maxDiameter={1400}
           showSpinButton={false}
           onSpinEnd={() => {
             setIsSpinning(false);
@@ -222,7 +229,7 @@ export const PresenterSpinWheelRound: React.FC = () => {
               animation: "bounce 0.6s ease",
             }}
           >
-            <Typography variant="h6" fontWeight="bold">
+            <Typography variant="h6" fontWeight="bold" sx={{ fontSize: "clamp(1.25rem, 2vw, 2rem)" }}>
               🎯 CATEGORY: {landedCategory.toUpperCase()}
             </Typography>
           </Paper>
@@ -238,7 +245,7 @@ export const PresenterSpinWheelRound: React.FC = () => {
               color: "#f8fafc",
             }}
           >
-            <Typography variant="body2" fontWeight={600}>
+            <Typography variant="body2" fontWeight={600} sx={{ fontSize: "clamp(0.9rem, 1.2vw, 1.25rem)" }}>
               {segments.length} Categories Available • 1 Question per Spin
             </Typography>
           </Paper>

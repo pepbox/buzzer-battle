@@ -59,27 +59,6 @@ export const setupGlobalListeners = () => {
     "redux",
   );
 
-  // Buzzer Pressed Success (for the team that pressed)
-  websocketService.addGlobalListener(
-    Events.BUZZER_PRESSED_SUCCESS,
-    (data: any) => {
-      console.log("Buzzer press successful:", data);
-      // Invalidate buzzer leaderboard
-      store.dispatch(buzzerApi.util.invalidateTags(["BuzzerLeaderboard"]));
-    },
-    "redux",
-  );
-
-  // Buzzer Error
-  websocketService.addGlobalListener(
-    Events.BUZZER_ERROR,
-    (data: any) => {
-      console.error("Buzzer error:", data);
-      // You can dispatch a toast notification here
-    },
-    "redux",
-  );
-
   // Team Joined Event (for admins)
   websocketService.addGlobalListener(
     Events.TEAM_JOINED,
@@ -221,6 +200,8 @@ export const setupGlobalListeners = () => {
     () => {
       store.dispatch(questionApi.util.invalidateTags(["Question"]));
       store.dispatch(api.util.invalidateTags(["Session"]));
+      // Presenter hide state lives on the game state (used by the hidden-question message).
+      store.dispatch(gameStateApi.util.invalidateTags(["GameState"]));
     },
     "redux",
   );

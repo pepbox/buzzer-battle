@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Box, Chip, IconButton, Tooltip } from "@mui/material";
+import { Box, Chip, FormControlLabel, IconButton, Switch, Tooltip } from "@mui/material";
 import {
   VolumeUp,
   VolumeOff,
@@ -21,6 +21,8 @@ import PresenterGameView from "../components/PresenterGameView";
 import Loader from "../../../components/ui/Loader";
 import ErrorLayout from "../../../components/ui/Error";
 import { presenterAudio } from "../../../utils/presenterAudio";
+import { useFetchCurrentQuestionQuery } from "../../question/services/questions.api";
+import { usePresenterHideQuestion } from "../services/adminRemoteApi";
 
 // Format elapsed time as MM:SS:CC (minutes:seconds:centiseconds)
 const formatElapsedTime = (elapsedMs: number): string => {
@@ -96,6 +98,32 @@ const PresenterView: React.FC = () => {
   const buzzerLeaderboard = buzzerLeaderboardData?.data?.leaderboard || [];
   const buzzerRoundStartTime = gameState?.buzzerRoundStartTime;
   const isBuzzerRound = gameState?.gameStatus === "buzzer_round";
+  // Custom team names are the team's identity: show them instead of "Team #N".
+  const isCustomTeamMode = session?.data?.teamMode === "CUSTOM";
+
+  // "Hide question" switch: hides the live question on this big screen only.
+  const hasLiveQuestion =
+    (gameState?.currentQuestionIndex ?? -1) >= 0 &&
+    !gameState?.gameEnded &&
+    gameState?.gameStatus !== "spin_round";
+  const { data: liveQuestionData } = useFetchCurrentQuestionQuery(undefined, {
+    skip: !hasLiveQuestion,
+  });
+  const liveQuestionId = liveQuestionData?.data?.question?._id;
+  const isQuestionHiddenOnPresenter =
+    Boolean(liveQuestionId) &&
+    String(gameState?.presenterHiddenQuestionId ?? "") === String(liveQuestionId);
+  const { setPresenterHidden, isLoading: isSavingPresenterHide } =
+    usePresenterHideQuestion();
+  const [presenterHideError, setPresenterHideError] = useState<string | null>(null);
+  const handleTogglePresenterHide = async (hidden: boolean) => {
+    setPresenterHideError(null);
+    try {
+      await setPresenterHidden(hidden).unwrap();
+    } catch (error: any) {
+      setPresenterHideError(error?.data?.message || "Couldn't update. Try again.");
+    }
+  };
 
   // Set session ID in Redux
   useEffect(() => {
@@ -147,6 +175,52 @@ const PresenterView: React.FC = () => {
         position: "relative",
       }}
     >
+      {/* Presenter "Hide question" switch (top left, clear of the branding) */}
+      {hasLiveQuestion && liveQuestionId && (
+        <Box sx={{ position: "absolute", top: 16, left: 16, zIndex: 1000 }}>
+          {/* No tooltip: it would linger over the question on the projector. */}
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={isQuestionHiddenOnPresenter}
+                  disabled={isSavingPresenterHide}
+                  onChange={(e) => handleTogglePresenterHide(e.target.checked)}
+                  color="warning"
+                  inputProps={{ "aria-label": "Hide question on presenter" }}
+                />
+              }
+              label="Hide question"
+              sx={{
+                m: 0,
+                pl: 0.5,
+                pr: 1.5,
+                height: 40,
+                borderRadius: "20px",
+                backgroundColor: "rgba(0, 0, 0, 0.5)",
+                color: "#fff",
+                "& .MuiFormControlLabel-label": { fontSize: "0.85rem", fontWeight: 600 },
+              }}
+            />
+          {presenterHideError && (
+            <Box
+              role="alert"
+              sx={{
+                mt: 0.5,
+                px: 1.5,
+                py: 0.5,
+                borderRadius: "8px",
+                backgroundColor: "rgba(127, 29, 29, 0.85)",
+                color: "#fff",
+                fontSize: "0.8rem",
+              }}
+            >
+              {presenterHideError}
+            </Box>
+          )}
+        </Box>
+      )}
+
       {/* Presenter Controls: side panel toggle + audio */}
       <Box
         sx={{
@@ -155,6 +229,7 @@ const PresenterView: React.FC = () => {
           right: 16,
           zIndex: 1000,
           display: "flex",
+          alignItems: "center",
           gap: 1,
         }}
       >
@@ -388,11 +463,13 @@ const PresenterView: React.FC = () => {
                         </Box>
                         <Box sx={{ flex: 1 }}>
                           <Box sx={{ fontSize: 20, fontWeight: "bold" }}>
-                            Team #{entry.teamNumber}
+                            {isCustomTeamMode ? entry.teamName : `Team #${entry.teamNumber}`}
                           </Box>
-                          <Box sx={{ fontSize: 14, color: "#888" }}>
-                            {entry.teamName}
-                          </Box>
+                          {!isCustomTeamMode && (
+                            <Box sx={{ fontSize: 14, color: "#888" }}>
+                              {entry.teamName}
+                            </Box>
+                          )}
                         </Box>
                       </Box>
                       {/* Elapsed Time Display */}
@@ -477,11 +554,13 @@ const PresenterView: React.FC = () => {
                         </Box>
                         <Box sx={{ flex: 1 }}>
                           <Box sx={{ fontSize: 20, fontWeight: "bold" }}>
-                            Team #{team.teamNumber}
+                            {isCustomTeamMode ? team.teamName : `Team #${team.teamNumber}`}
                           </Box>
-                          <Box sx={{ fontSize: 14, color: "#888" }}>
-                            {team.teamName}
-                          </Box>
+                          {!isCustomTeamMode && (
+                            <Box sx={{ fontSize: 14, color: "#888" }}>
+                              {team.teamName}
+                            </Box>
+                          )}
                         </Box>
                       </Box>
                       <Box

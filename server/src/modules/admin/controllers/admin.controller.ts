@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import AppError from "../../../utils/appError";
+import { isValidObjectId } from "../../gameState/utils/sessionScope";
 import SessionService from "../../session/services/session.service";
 import {
   generateAccessToken,
@@ -11,66 +12,9 @@ import {
   getRefreshTokenCookieName,
   setCookieOptions,
 } from "../../../utils/cookieOptions";
-// import PlayerService from '../../players/services/player.service';
-// import { Player } from '../../players/models/player.model';
-// import QuestionService from '../../questions/services/question.service';
-// import { Question } from '../../questions/models/question.model';
-// import { SessionStatus } from '../../session/types/enums';
-// import FileService from '../../files/services/fileService';
-// import TeamService from '../../teams/services/team.service';
 
 const adminService = new AdminServices();
 const sessionService = new SessionService();
-// const playerService = new PlayerService(Player); // Assuming you have a player service
-// const questionService = new QuestionService(Question); // Assuming you have a question service
-// const fileService = new FileService();
-// const teamService = new TeamService();
-
-// export const createAdmin = async (
-//     req: Request,
-//     res: Response,
-//     next: NextFunction
-// ) => {
-//     try {
-//         const { password, name } = req.body;
-//         const sessionId = req.user?.sessionId;
-//         if (!sessionId || !password) {
-//             return next(new AppError("Session ID and password are required.", 400));
-//         }
-//         const session = await sessionService.fetchSessionById(sessionId);
-//         if (!session) {
-//             return next(new AppError("Session not found.", 404));
-//         }
-
-//         const admin = await adminService.createAdmin({
-//             sessionId,
-//             password,
-//             name,
-//         });
-
-//         if (!admin) {
-//             return next(new AppError("Failed to create admin.", 500));
-//         }
-
-//         const accessToken = generateAccessToken({
-//             id: admin._id.toString(),
-//             role: "ADMIN",
-//             sessionId: admin.sessionId.toString(),
-//         });
-
-//         res.cookie("accessToken", accessToken, setCookieOptions);
-
-//         res.status(201).json({
-//             message: "Admin created successfully.",
-//             data: {
-//                 admin,
-//             },
-//         });
-//     } catch (error) {
-//         console.error("Error creating admin:", error);
-//         next(new AppError("Failed to create admin.", 500));
-//     }
-// };
 
 export const loginAdmin = async (
   req: Request,
@@ -83,17 +27,21 @@ export const loginAdmin = async (
       return next(new AppError("Session ID and password are required.", 400));
     }
 
-    const admin = await adminService.loginAdmin({
-      sessionId,
-      password,
-    });
-    const session = await sessionService.fetchSessionById(sessionId);
+    if (!isValidObjectId(sessionId)) {
+      return next(new AppError("Invalid session ID or password.", 401));
+    }
+
+    const session = await sessionService
+      .fetchSessionById(sessionId)
+      .catch(() => null);
     if (!session) {
       return next(new AppError("Session not found.", 404));
     }
-    // if (session.status === SessionStatus.ENDED) {
-    //     return next(new AppError("Session has ended. Admin cannot log in.", 403));
-    // }
+
+    // loginAdmin throws for an unknown admin or a wrong PIN: both are a 401.
+    const admin = await adminService
+      .loginAdmin({ sessionId, password: String(password) })
+      .catch(() => null);
     if (!admin) {
       return next(new AppError("Invalid session ID or password.", 401));
     }
@@ -195,7 +143,13 @@ export const fetchAdmin = async (
       success: true,
       data: admin,
     });
-  } catch (error: any) {}
+  } catch (error: any) {
+    if (error?.message === "Admin not found") {
+      return next(new AppError("Admin not found.", 404));
+    }
+    console.error("Error fetching admin:", error);
+    next(new AppError("Failed to fetch admin.", 500));
+  }
 };
 
 export const logoutAdmin = async (

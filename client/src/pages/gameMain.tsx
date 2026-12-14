@@ -18,7 +18,7 @@ import { useEffect, useState } from "react";
 import { setSessionId } from "../features/session/services/sessionSlice";
 import { useAppDispatch } from "../app/hooks";
 import { RootState } from "../app/store";
-import { useAppSelector } from "../app/rootReducer";
+import { useAppSelector } from "../app/hooks";
 import Loader from "../components/ui/Loader";
 import { GameBackground } from "../components/ui/GameScreen";
 import AuthWrapper from "../components/auth/AuthWrapper";

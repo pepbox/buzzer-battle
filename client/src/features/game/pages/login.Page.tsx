@@ -114,10 +114,14 @@ const LoginPage: React.FC = () => {
   const totalTeamsNumber = totalTeams?.data?.totalTeams || 0;
   const teamMode = totalTeams?.data?.teamMode || "NUMBER";
   const colorTeams = totalTeams?.data?.colorTeams || [];
+  const customTeams = totalTeams?.data?.customTeams || [];
   const joinedTeamsDetails = joinedTeamsData?.data?.joinedTeamsDetails || [];
   
-  let availableTeams = [];
-  if (teamMode === "COLOR") {
+  let availableTeams: { id: number; name: string }[] = [];
+  if (teamMode === "CUSTOM") {
+    // Admin-typed names, joined by their permanent team number.
+    availableTeams = customTeams.map((t) => ({ id: t.number, name: t.name }));
+  } else if (teamMode === "COLOR") {
     availableTeams = colorTeams.map((colorId) => ({
       id: colorId,
       name: `Team ${COLOR_OPTIONS.find((c) => c.id === colorId)?.label || colorId}`,

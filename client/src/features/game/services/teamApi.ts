@@ -81,7 +81,12 @@ export const teamApi = api.injectEndpoints({
     }),
 
     fetchTotalTeamsInSession: builder.query<
-      { message: string; data: { totalTeams: number; teamMode?: "NUMBER" | "COLOR"; colorTeams?: number[] } },
+      { message: string; data: {
+          totalTeams: number;
+          teamMode?: "NUMBER" | "COLOR" | "CUSTOM";
+          colorTeams?: number[];
+          customTeams?: { number: number; name: string }[];
+        } },
       { sessionId: string }
     >({
       query: ({ sessionId }) => ({

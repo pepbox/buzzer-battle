@@ -14,6 +14,8 @@ interface QuestionBuzzerProps {
     text?: string;
     name?: string;
   }>;
+  /** Presenter "Hide question": show a placeholder instead of the question. */
+  hidden?: boolean;
 }
 
 const QuestionBuzzer: React.FC<QuestionBuzzerProps> = ({
@@ -22,6 +24,7 @@ const QuestionBuzzer: React.FC<QuestionBuzzerProps> = ({
   questionImage,
   questionVideo,
   questionMedia,
+  hidden = false,
 }) => {
   const theme = useTheme();
   const renderMedia = () => {
@@ -148,6 +151,21 @@ const QuestionBuzzer: React.FC<QuestionBuzzerProps> = ({
           justifyContent: "center",
         }}
       >
+        {hidden ? (
+          <Typography
+            variant="h4"
+            sx={{
+              color: "#64748B",
+              fontWeight: 700,
+              textAlign: "center",
+              lineHeight: 1.5,
+              fontSize: { xs: "30px", sm: "38px", md: "44px" },
+            }}
+          >
+            🔒 Question hidden
+          </Typography>
+        ) : (
+          <>
         {renderMedia()}
         <Typography
           variant="h4"
@@ -165,6 +183,8 @@ const QuestionBuzzer: React.FC<QuestionBuzzerProps> = ({
         >
           {questionText}
         </Typography>
+          </>
+        )}
       </Box>
     </Box>
   );

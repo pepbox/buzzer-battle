@@ -1,6 +1,5 @@
 import { Document, Types } from "mongoose";
 import { GameStatus } from "./enums";
-import { IBuzzerQueue } from "../../buzzerQueue/types/buzzerQueue.interface";
 
 export interface ISpinWheelState {
   selectedTeamId?: string;
@@ -26,6 +25,8 @@ export interface IGameState extends Document {
   answerMarked?: boolean;
   awaitingTeamSelection?: boolean;
   spinHideQuestion?: boolean;
+  /** Question hidden on the presenter screen only (applies to that question alone). */
+  presenterHiddenQuestionId?: Types.ObjectId | null;
   spinPassPickerTeam?: Types.ObjectId;
   answerWithheld?: boolean;
   completedQuestionIds: Types.ObjectId[];

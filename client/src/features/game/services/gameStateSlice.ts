@@ -1,6 +1,6 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { SerializedError } from "@reduxjs/toolkit";
-import { gameStateApi, GameState, GameStatus } from "./gameStateApi";
+import { gameStateApi, GameState } from "./gameStateApi";
 
 export interface GameStateSliceState {
   gameState: GameState | null;
@@ -20,23 +20,6 @@ const gameStateSlice = createSlice({
   reducers: {
     setGameState: (state, action: PayloadAction<GameState>) => {
       state.gameState = { ...state.gameState, ...action.payload };
-      state.error = null;
-    },
-    updateGameStatus: (state, action: PayloadAction<GameStatus>) => {
-      if (state.gameState) {
-        state.gameState.gameStatus = action.payload;
-      }
-    },
-    updateCurrentAnsweringTeam: (
-      state,
-      action: PayloadAction<string | undefined>
-    ) => {
-      if (state.gameState) {
-        state.gameState.currentAnsweringTeam = action.payload;
-      }
-    },
-    clearGameState: (state) => {
-      state.gameState = null;
       state.error = null;
     },
     clearError: (state) => {
@@ -73,9 +56,6 @@ const gameStateSlice = createSlice({
 
 export const {
   setGameState,
-  updateGameStatus,
-  updateCurrentAnsweringTeam,
-  clearGameState,
   clearError,
 } = gameStateSlice.actions;
 

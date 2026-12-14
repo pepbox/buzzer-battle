@@ -47,12 +47,17 @@ const BuzzerRound: React.FC = () => {
     currentQuestionIndex !== expectedQuestionIndex;
   const activeQuestion = isQuestionTransitioning ? undefined : question;
   const isHiddenQuestion = activeQuestion?.hideFromUsers === true;
+  const isHiddenOnPresenterToo =
+    Boolean(activeQuestion?._id) &&
+    String(gameState?.presenterHiddenQuestionId ?? "") === String(activeQuestion?._id);
 
   const questionDataFormatted: QuestionData = {
     id: activeQuestion?._id || "",
     isHiddenPlaceholder: isHiddenQuestion,
     text: isHiddenQuestion
-      ? "Question is visible on the presenter screen."
+      ? isHiddenOnPresenterToo
+        ? "Question is hidden. Listen to the host."
+        : "Question is visible on the presenter screen."
       : activeQuestion?.questionContent?.text || activeQuestion?.questionText,
     image: isHiddenQuestion ? undefined : activeQuestion?.questionImage,
     video: isHiddenQuestion ? undefined : activeQuestion?.quetionVideo,

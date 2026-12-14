@@ -12,13 +12,21 @@ export interface PassTeamOption {
 
 interface SpinPassPickerProps {
   teams: PassTeamOption[];
+  /** True while the team list is still being fetched. */
+  isLoading?: boolean;
 }
+
+const OFFLINE_MESSAGE =
+  "You're offline. Reconnecting… try again in a moment, or ask the host to pick.";
 
 /**
  * Spin Wheel: shown to the captain of the team that just answered wrong.
  * They choose which team (that hasn't tried this question yet) answers next.
  */
-const SpinPassPicker: React.FC<SpinPassPickerProps> = ({ teams }) => {
+const SpinPassPicker: React.FC<SpinPassPickerProps> = ({
+  teams,
+  isLoading = false,
+}) => {
   const [pendingTeamId, setPendingTeamId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +47,12 @@ const SpinPassPicker: React.FC<SpinPassPickerProps> = ({ teams }) => {
   }, [pendingTeamId]);
 
   const handlePick = (teamId: string) => {
+    // The pick goes over the socket only; a dropped emit would otherwise look
+    // like a pick that silently never happened.
+    if (!websocketService.getConnectionStatus()) {
+      setError(OFFLINE_MESSAGE);
+      return;
+    }
     setError(null);
     setPendingTeamId(teamId);
     websocketService.emit(Events.SPIN_PASS_SELECT, { teamId });
@@ -108,7 +122,9 @@ const SpinPassPicker: React.FC<SpinPassPickerProps> = ({ teams }) => {
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1, overflowY: "auto", mt: 0.5 }}>
           {teams.length === 0 ? (
             <Typography sx={{ textAlign: "center", color: "rgba(255,255,255,0.75)" }}>
-              Loading teams...
+              {isLoading
+                ? "Loading teams..."
+                : "Every team has tried this question. The host will continue."}
             </Typography>
           ) : (
             teams.map((team) => {

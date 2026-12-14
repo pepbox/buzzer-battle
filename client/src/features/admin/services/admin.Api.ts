@@ -29,8 +29,9 @@ export interface DashboardResponse {
       questionTimeLimit: number;
       answerTimeLimit: number;
       numberOfTeams: number;
-      teamMode?: "NUMBER" | "COLOR";
+      teamMode?: "NUMBER" | "COLOR" | "CUSTOM";
       colorTeams?: number[];
+      customTeams?: { number: number; name: string }[];
       totalQuestions: number;
     };
     gameState: {
@@ -232,16 +233,15 @@ export const adminApi = api.injectEndpoints({
       transformResponse: (response: any) => response.data,
     }),
 
-    updateSession: builder.mutation({
-      query: (updateData) => ({
-        url: "/session/update",
-        method: "PUT",
-        body: updateData,
-      }),
-      invalidatesTags: ["Session", "GameState"],
-    }),
-
-    updateNumberOfTeams: builder.mutation<any, { numberOfTeams: number }>({
+    updateNumberOfTeams: builder.mutation<
+      any,
+      {
+        numberOfTeams?: number;
+        teamMode?: "NUMBER" | "COLOR" | "CUSTOM";
+        colorTeams?: number[];
+        customTeams?: { number?: number; name: string }[];
+      }
+    >({
       query: (data) => ({
         url: "/session/update",
         method: "PUT",
@@ -257,47 +257,6 @@ export const adminApi = api.injectEndpoints({
         body: data,
       }),
       invalidatesTags: ["Session", "GameState"],
-    }),
-
-    fetchDashboardData: builder.query({
-      query: () => ({
-        url: "/admin/fetchDashboardData",
-        method: "GET",
-      }),
-      transformResponse: (response: any) => response.data,
-    }),
-
-    fetchLeaderboardData: builder.query({
-      query: () => ({
-        url: "/admin/fetchLeaderboardData",
-        method: "GET",
-      }),
-      transformResponse: (response: any) => response.data,
-    }),
-
-    updatePlayer: builder.mutation({
-      query: (updateData) => ({
-        url: "/admin/updatePlayer",
-        method: "PUT",
-        body: updateData,
-      }),
-    }),
-
-    getPlayerWithResponses: builder.query({
-      query: (playerId: string) => ({
-        url: `/admin/getPlayerWithResponses/${playerId}`,
-        method: "GET",
-      }),
-      transformResponse: (response: any) => response.data,
-      // providesTags: ["AdminPlayer"],
-    }),
-
-    checkPlayersReadiness: builder.query({
-      query: () => ({
-        url: "/admin/checkPlayersReadiness",
-        method: "GET",
-      }),
-      transformResponse: (response: any) => response.data,
     }),
 
     // ===== NEW TEAM-BASED ENDPOINTS =====
@@ -401,14 +360,6 @@ export const adminApi = api.injectEndpoints({
       invalidatesTags: ["Folder", "Question", "Session"],
     }),
 
-    uploadQuestionMedia: builder.mutation<UploadMediaResponse, FormData>({
-      query: (formData) => ({
-        url: "/questions/upload",
-        method: "POST",
-        body: formData,
-      }),
-    }),
-
     // Direct browser -> S3 upload, step 1: get a presigned PUT URL.
     getQuestionMediaUploadUrl: builder.mutation<
       MediaUploadUrlResponse,
@@ -484,20 +435,11 @@ export const adminApi = api.injectEndpoints({
 export const {
   useAdminLoginMutation,
   useAdminLogoutMutation,
-  useUpdateSessionMutation,
   useUpdateNumberOfTeamsMutation,
   useUpdateSessionQuestionsMutation,
-  useFetchDashboardDataQuery,
-  useFetchLeaderboardDataQuery,
-  useUpdatePlayerMutation,
-  useLazyGetPlayerWithResponsesQuery,
   useLazyFetchAdminQuery,
-  useLazyCheckPlayersReadinessQuery,
-  // New team-based hooks
   useFetchTeamDashboardQuery,
-  useLazyFetchTeamDashboardQuery,
   useFetchQuestionBankQuery,
-  useLazyFetchQuestionBankQuery,
   useCreateQuestionMutation,
   useUpdateQuestionMutation,
   useDeleteQuestionMutation,
@@ -505,12 +447,10 @@ export const {
   useCreateQuestionFolderMutation,
   useRenameQuestionFolderMutation,
   useDeleteQuestionFolderMutation,
-  useUploadQuestionMediaMutation,
   useGetQuestionMediaUploadUrlMutation,
   useCompleteQuestionMediaUploadMutation,
   useBulkCopyQuestionsMutation,
   useBulkMoveQuestionsMutation,
   useUpdateTeamMutation,
-  useFetchTeamResponsesQuery,
   useLazyFetchTeamResponsesQuery,
 } = adminApi;

@@ -66,6 +66,13 @@ const gameStateSchema = new Schema<IGameState>(
       type: Boolean,
       default: false,
     },
+    // Presenter "Hide question" switch: the question hidden on the presenter screen.
+    // Stored as a question id so it only ever applies to that one question.
+    presenterHiddenQuestionId: {
+      type: Schema.Types.ObjectId,
+      ref: "Question",
+      default: null,
+    },
     // Spin wheel pass: the team that just answered wrong; its captain picks the next team.
     spinPassPickerTeam: {
       type: Schema.Types.ObjectId,

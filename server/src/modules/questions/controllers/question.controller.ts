@@ -16,10 +16,10 @@ import {
 } from "../constants";
 import GameStateService from "../../gameState/services/gameState.service";
 import { GameStatus } from "../../gameState/types/enums";
+import { GameState } from "../../gameState/models/gameState.model";
 import mongoose from "mongoose";
 import { SessionEmitters } from "../../../services/socket/sessionEmitters";
 import { Events } from "../../../services/socket/enums/Events";
-import { timerManager } from "../../../services/timerManager";
 import FileService from "../../files/services/fileService";
 import {
   MAX_QUESTION_MEDIA_BYTES,
@@ -491,46 +491,6 @@ export const deleteQuestion = async (
   }
 };
 
-export const uploadQuestionMedia = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  try {
-    if (!req.file) {
-      return next(new AppError("File is required.", 400));
-    }
-
-    const savedFile = await FileService.uploadFile({
-      originalName: req.file.originalname,
-      fileName: req.file.key || req.file.originalname,
-      size: req.file.size,
-      mimetype: req.file.mimetype,
-      location: req.file.location || "",
-      bucket: req.file.bucket || "",
-      etag: req.file.etag || "",
-    });
-
-    const mediaType = mediaTypeForMime(req.file.mimetype);
-
-    res.status(201).json({
-      message: "Media uploaded successfully.",
-      data: {
-        media: {
-          type: mediaType,
-          url: req.file.location,
-          mimeType: req.file.mimetype,
-          name: req.file.originalname,
-          fileId: savedFile._id,
-        },
-      },
-    });
-  } catch (error) {
-    console.error("Error uploading media:", error);
-    next(new AppError("Failed to upload media.", 500));
-  }
-};
-
 const MAX_MB = Math.round(MAX_QUESTION_MEDIA_BYTES / (1024 * 1024));
 
 /**
@@ -894,50 +854,71 @@ export const sendQuestionResponse = async (
       return next(new AppError("Game state not found.", 404));
     }
 
-    // Check if the game status is ANSWERING
-    // if (gameState.gameStatus !== GameStatus.ANSWERING) {
-    //     return next(
-    //         new AppError("Questions can only be answered during the answering phase.", 403)
-    //     );
-    // }
+    // Only the current answering team may answer, only during ANSWERING, and only
+    // the live question.
+    if (gameState.gameStatus !== GameStatus.ANSWERING) {
+      return next(
+        new AppError("Questions can only be answered during the answering phase.", 403),
+      );
+    }
 
-    // // Check if this team is the current answering team
-    // if (!gameState.currentAnsweringTeam ||
-    //     gameState.currentAnsweringTeam.toString() !== teamId.toString()) {
-    //     return next(
-    //         new AppError("Only the current answering team can submit a response.", 403)
-    //     );
-    // }
+    const answeringTeam: any = gameState.currentAnsweringTeam;
+    const answeringTeamId = answeringTeam
+      ? String(answeringTeam._id ?? answeringTeam)
+      : null;
+    if (!answeringTeamId || answeringTeamId !== String(teamId)) {
+      return next(
+        new AppError("Only the current answering team can submit a response.", 403),
+      );
+    }
 
-    // // Check if the question belongs to the current session
-    // const currentQuestion = await questionService.fetchCurrentQuestion(
-    //     sessionId,
-    //     gameState.currentQuestionIndex
-    // );
-
-    // if (!currentQuestion || (currentQuestion as any)._id.toString() !== questionId) {
-    //     return next(
-    //         new AppError("Question does not match the current question.", 400)
-    //     );
-    // }
-
-    // Create question response
-    const questionResponse = await questionService.createQuestionResponse(
-      questionId,
-      teamId,
-      responseOptionId,
+    const currentQuestion = await questionService.fetchCurrentQuestion(
+      sessionId,
+      gameState.currentQuestionIndex,
     );
+    if (!currentQuestion || String(currentQuestion._id) !== String(questionId)) {
+      return next(
+        new AppError("Question does not match the current question.", 400),
+      );
+    }
+
+    // Atomically claim this answer so a double submit can't score twice.
+    const claimed = await GameState.findOneAndUpdate(
+      {
+        sessionId,
+        gameStatus: GameStatus.ANSWERING,
+        currentAnsweringTeam: answeringTeamId,
+        answerMarked: { $ne: true },
+      },
+      { $set: { answerMarked: true } },
+      { new: true },
+    );
+    if (!claimed) {
+      return next(new AppError("This answer has already been submitted.", 409));
+    }
+
+    // Create question response. If it can't be saved (e.g. this team already
+    // answered this question), release the claim so the host can still mark it.
+    let questionResponse;
+    try {
+      questionResponse = await questionService.createQuestionResponse(
+        questionId,
+        teamId,
+        responseOptionId,
+      );
+    } catch (saveError) {
+      await GameState.updateOne(
+        { sessionId, currentAnsweringTeam: answeringTeamId },
+        { $set: { answerMarked: false } },
+      ).catch(() => undefined);
+      throw saveError;
+    }
 
     // Validate answer and update score
     const result = await questionService.validateAndUpdateScore(
       questionId,
       teamId,
       responseOptionId,
-    );
-
-    // Cancel the answering timer since answer was submitted
-    timerManager.cancelTimer(
-      `answering-${sessionId.toString()}-${teamId.toString()}`,
     );
 
     // Transition to IDLE state after answer is submitted

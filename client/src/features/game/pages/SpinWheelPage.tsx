@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
 import { Box, Chip, Paper, Typography } from "@mui/material";
-import { useParams } from "react-router-dom";
 import { useAppSelector } from "../../../app/hooks";
 import { RootState } from "../../../app/store";
 import SpinWheel from "../../../components/ui/SpinWheel";
@@ -11,7 +10,6 @@ import {
   useFetchGameStateQuery,
 } from "../services/gameStateApi";
 import { useFetchOverallLeaderboardQuery } from "../services/teamApi";
-import { useTriggerSpinWheel } from "../../admin/services/adminRemoteApi";
 
 const SPINNER_ICON_COLORS = [
   "#ef4444",
@@ -86,7 +84,6 @@ const SpinnerWheelIcon: React.FC<{ spinning: boolean; size?: number }> = ({
 };
 
 export const SpinWheelPage: React.FC = () => {
-  const { sessionId } = useParams<{ sessionId: string }>();
   const team = useAppSelector((state: RootState) => state.team?.team);
   const gameState = useAppSelector(
     (state: RootState) => state.gameState.gameState,
@@ -95,7 +92,6 @@ export const SpinWheelPage: React.FC = () => {
     useFetchAvailableCategoriesQuery();
   const { data: leaderboardData } = useFetchOverallLeaderboardQuery();
   useFetchGameStateQuery();
-  const { triggerSpinWheel } = useTriggerSpinWheel();
 
   const [isSpinning, setIsSpinning] = useState(
     Boolean(gameState?.spinWheelState?.isSpinning),
@@ -104,6 +100,7 @@ export const SpinWheelPage: React.FC = () => {
     gameState?.spinWheelState?.winningIndex,
   );
   const [landedCategory, setLandedCategory] = useState<string | null>(null);
+  const [spinError, setSpinError] = useState<string | null>(null);
   const pendingTargetCategoryRef = useRef<string | null>(null);
 
   const normalizeId = (val: any): string => {
@@ -201,14 +198,15 @@ export const SpinWheelPage: React.FC = () => {
   const handleSpinClick = () => {
     if (!isCaptainTurn || isSpinning) return;
 
-    if (websocketService.getConnectionStatus()) {
-      websocketService.emit("spin-wheel", {
-        sessionId,
-        teamId: team?._id,
-      });
-    } else {
-      triggerSpinWheel(team?._id);
+    // Spinning is socket-only for players (the REST spin route is host-only).
+    if (!websocketService.getConnectionStatus()) {
+      setSpinError(
+        "You're offline. Reconnecting… try again in a moment, or ask the host to spin.",
+      );
+      return;
     }
+    setSpinError(null);
+    websocketService.emit("spin-wheel");
   };
 
   return (
@@ -324,6 +322,24 @@ export const SpinWheelPage: React.FC = () => {
               }}
             />
           </Box>
+
+          {spinError && (
+            <Typography
+              role="alert"
+              sx={{
+                color: "#FCA5A5",
+                backgroundColor: "rgba(239, 68, 68, 0.15)",
+                borderRadius: "10px",
+                px: 1.5,
+                py: 1,
+                fontSize: "0.9rem",
+                textAlign: "center",
+                flexShrink: 0,
+              }}
+            >
+              {spinError}
+            </Typography>
+          )}
 
           {/* Bottom Category Status for Captain */}
           <Box

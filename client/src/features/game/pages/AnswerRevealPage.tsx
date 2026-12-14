@@ -7,6 +7,8 @@ import { GameBackground } from "../../../components/ui/GameScreen";
 import Error from "../../../components/ui/Error";
 import normalBg from "../../../assets/background/question_bg.webp";
 import SmartMedia from "../../../components/ui/SmartMedia";
+import { useAppSelector } from "../../../app/hooks";
+import { RootState } from "../../../app/store";
 
 interface AnswerRevealPageProps {
   presenterMode?: boolean;
@@ -23,6 +25,14 @@ const AnswerRevealPage: React.FC<AnswerRevealPageProps> = ({
   } = useFetchCurrentQuestionQuery();
   const question = questionData?.data?.question;
   const { sessionId } = useParams<{ sessionId: string }>();
+  // Presenter "Hide question" switch: keep the question out of the recap too.
+  const presenterHiddenQuestionId = useAppSelector(
+    (state: RootState) => state.gameState.gameState?.presenterHiddenQuestionId,
+  );
+  const recapHidden =
+    presenterMode &&
+    Boolean(question?._id) &&
+    String(presenterHiddenQuestionId ?? "") === String(question?._id);
 
   // Who answered correctly (stored by GameStateRouter when the answer was marked).
   let correctTeam: { teamName?: string; isMyTeam?: boolean } | null = null;
@@ -192,6 +202,12 @@ const AnswerRevealPage: React.FC<AnswerRevealPageProps> = ({
           >
             Question Recap
           </Typography>
+          {recapHidden ? (
+            <Typography variant="body1" sx={{ color: "#666", mb: 2 }}>
+              🔒 Question hidden
+            </Typography>
+          ) : (
+            <>
           <Typography variant="body1" sx={{ color: "#666", mb: 2 }}>
             {questionText}
           </Typography>
@@ -231,6 +247,8 @@ const AnswerRevealPage: React.FC<AnswerRevealPageProps> = ({
                 }}
               />
             )}
+            </>
+          )}
         </Box>
       </Box>
     </Box>

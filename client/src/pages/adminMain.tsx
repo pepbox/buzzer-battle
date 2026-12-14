@@ -17,7 +17,7 @@ import QuestionLibraryPage from "../features/admin/pages/QuestionLibraryPage";
 import AuthWrapper from "../components/auth/AuthWrapper";
 import { useAppDispatch } from "../app/hooks";
 import { setSessionId } from "../features/session/services/sessionSlice";
-import { useAppSelector } from "../app/rootReducer";
+import { useAppSelector } from "../app/hooks";
 import { RootState } from "../app/store";
 import Loader from "../components/ui/Loader";
 import { websocketService } from "../services/websocket/websocketService";

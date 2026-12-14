@@ -6,7 +6,6 @@ export type GameStateAction =
   | "RESUME"
   | "NEXT_QUESTION"
   | "SHOW_ANSWER"
-  | "SHOW_LEADERBOARD"
   | "PASS_TO_SECOND_TEAM"
   | "SET_ANSWERING_TEAM"
   | "AUTO_SELECT_FASTEST_TEAM"
@@ -16,6 +15,8 @@ export type GameStateAction =
   | "WHEEL_LANDED"
   | "SET_QUESTION_SETTINGS"
   | "SET_SPIN_HIDE"
+  | "SET_PRESENTER_HIDE"
+  | "SHOW_QUESTION_TO_ALL"
   | "SPIN_PASS_SELECT_TEAM"
   | "SPIN_END_TURN"
   | "SPIN_RETIRE_QUESTION"
@@ -28,6 +29,7 @@ export interface UpdateGameStateRequest {
     teamId?: string;
     hideFromUsers?: boolean;
     keepBuzzer?: boolean;
+    hidden?: boolean;
   };
 }
 
@@ -75,7 +77,7 @@ export const adminRemoteApi = api.injectEndpoints({
         body,
       }),
       invalidatesTags: (_result, _error, arg) =>
-        arg.action === "SET_QUESTION_SETTINGS"
+        arg.action === "SET_QUESTION_SETTINGS" || arg.action === "SHOW_QUESTION_TO_ALL"
           ? ["GameState", "Session", "Question"]
           : ["GameState", "Leaderboard", "BuzzerLeaderboard"],
     }),
@@ -194,6 +196,25 @@ export const useSetSpinHide = () => {
   return {
     setSpinHide: (hideFromUsers: boolean) =>
       update({ action: "SET_SPIN_HIDE", payload: { hideFromUsers } }),
+    ...result,
+  };
+};
+
+/** Presenter screen "Hide question" switch (big screen only; players unaffected). */
+export const usePresenterHideQuestion = () => {
+  const [update, result] = useUpdateGameStateMutation();
+  return {
+    setPresenterHidden: (hidden: boolean) =>
+      update({ action: "SET_PRESENTER_HIDE", payload: { hidden } }),
+    ...result,
+  };
+};
+
+/** Remote "Show question to all": un-hide the current question for players and presenter. */
+export const useShowQuestionToAll = () => {
+  const [update, result] = useUpdateGameStateMutation();
+  return {
+    showQuestionToAll: () => update({ action: "SHOW_QUESTION_TO_ALL" }),
     ...result,
   };
 };

@@ -37,13 +37,14 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import EventNoteIcon from "@mui/icons-material/EventNote";
+import CloseIcon from "@mui/icons-material/Close";
 import {
   useAdminLogoutMutation,
   useUpdateNumberOfTeamsMutation,
 } from "../services/admin.Api";
 import { useUpdateSessionMutation } from "../../session/services/session.api";
 import GlobalButton from "../../../components/ui/button";
-import { useAppDispatch, useAppSelector } from "../../../app/rootReducer";
+import { useAppDispatch, useAppSelector } from "../../../app/hooks";
 import { RootState } from "../../../app/store";
 import { clearAdmin } from "../services/adminSlice";
 import CurrentQuestionsModal from "./CurrentQuestionsModal";
@@ -164,14 +165,54 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const [editTeamsModal, setEditTeamsModal] = useState<{
     open: boolean;
     value: string;
-    mode: "NUMBER" | "COLOR";
+    mode: "NUMBER" | "COLOR" | "CUSTOM";
     colors: number[];
+    /** CUSTOM mode: names in order; saved names keep their team number. */
+    customTeams: { number?: number; name: string }[];
   }>({
     open: false,
     value: "",
     mode: "NUMBER",
     colors: [],
+    customTeams: [],
   });
+  // CUSTOM mode: the name being typed, and errors shown inside the dialog.
+  const [customNameInput, setCustomNameInput] = useState("");
+  const [teamsDialogError, setTeamsDialogError] = useState<string | null>(null);
+  const CUSTOM_TEAM_NAME_MAX = 30;
+
+  const normalizeTeamName = (name: string) => name.trim().replace(/\s+/g, " ");
+
+  const handleAddCustomTeam = () => {
+    const name = normalizeTeamName(customNameInput);
+    if (!name) return;
+    if (name.length > CUSTOM_TEAM_NAME_MAX) {
+      setTeamsDialogError(`Team names can be at most ${CUSTOM_TEAM_NAME_MAX} characters.`);
+      return;
+    }
+    if (
+      editTeamsModal.customTeams.some(
+        (team) => team.name.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      setTeamsDialogError(`"${name}" is already in the list.`);
+      return;
+    }
+    setTeamsDialogError(null);
+    setEditTeamsModal({
+      ...editTeamsModal,
+      customTeams: [...editTeamsModal.customTeams, { name }],
+    });
+    setCustomNameInput("");
+  };
+
+  const handleRemoveCustomTeam = (index: number) => {
+    setTeamsDialogError(null);
+    setEditTeamsModal({
+      ...editTeamsModal,
+      customTeams: editTeamsModal.customTeams.filter((_, i) => i !== index),
+    });
+  };
 
   const [updateSession, { isLoading: isUpdatingSession }] =
     useUpdateSessionMutation();
@@ -245,7 +286,13 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       value: data?.totalTeams?.toString() || "",
       mode: data?.teamMode || "NUMBER",
       colors: data?.colorTeams || [],
+      customTeams: (data?.customTeams || []).map((team) => ({
+        number: team.number,
+        name: team.name,
+      })),
     });
+    setCustomNameInput("");
+    setTeamsDialogError(null);
   };
 
   const handleCloseTeamsModal = () => {
@@ -254,7 +301,10 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       value: "",
       mode: "NUMBER",
       colors: [],
+      customTeams: [],
     });
+    setCustomNameInput("");
+    setTeamsDialogError(null);
   };
 
   const handleSaveNumberOfTeams = () => {
@@ -263,24 +313,40 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
     const colors = editTeamsModal.colors;
 
     if (mode === "NUMBER" && (isNaN(numberOfTeams) || numberOfTeams < 1)) {
-      return;
-    }
-    
-    if (mode === "COLOR" && colors.length === 0) {
+      setTeamsDialogError("Enter a number of teams of 1 or more.");
       return;
     }
 
-    UpdateNumberOfTeams({ 
-      numberOfTeams: mode === "COLOR" ? colors.length : numberOfTeams, 
-      teamMode: mode, 
-      colorTeams: colors 
-    } as any)
+    if (mode === "COLOR" && colors.length === 0) {
+      setTeamsDialogError("Pick at least one team colour.");
+      return;
+    }
+
+    if (mode === "CUSTOM" && editTeamsModal.customTeams.length < 2) {
+      setTeamsDialogError("Add at least 2 team names.");
+      return;
+    }
+
+    const request =
+      mode === "CUSTOM"
+        ? {
+            teamMode: mode,
+            customTeams: editTeamsModal.customTeams,
+            numberOfTeams: editTeamsModal.customTeams.length,
+          }
+        : {
+            numberOfTeams: mode === "COLOR" ? colors.length : numberOfTeams,
+            teamMode: mode,
+            colorTeams: colors,
+          };
+
+    UpdateNumberOfTeams(request)
       .unwrap()
       .then(() => {
         handleCloseTeamsModal();
       })
       .catch((error: any) => {
-        console.error("Failed to update number of teams:", error);
+        setTeamsDialogError(error?.data?.message || "Failed to update teams.");
       });
   };
 
@@ -445,15 +511,25 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 label="Teams Registered"
                 icon={<GroupIcon />}
                 action={
-                  <Tooltip title="Edit teams">
-                    <IconButton
-                      size="small"
-                      onClick={handleEditTeamsClick}
-                      color="primary"
-                      aria-label="Edit teams"
-                    >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
+                  <Tooltip
+                    title={
+                      isGameStarted
+                        ? "Teams can't be changed once the game has started"
+                        : "Edit teams"
+                    }
+                  >
+                    {/* span: a disabled button can't show a tooltip by itself */}
+                    <span>
+                      <IconButton
+                        size="small"
+                        onClick={handleEditTeamsClick}
+                        color="primary"
+                        aria-label="Edit teams"
+                        disabled={isGameStarted}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                    </span>
                   </Tooltip>
                 }
               >
@@ -698,7 +774,7 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
         fullWidth
         maxWidth="sm"
       >
-        <DialogTitle>Edit Number of Teams</DialogTitle>
+        <DialogTitle>Edit Teams</DialogTitle>
         <DialogContent>
           <Box sx={{ mt: 2 }}>
             <Typography variant="subtitle2" gutterBottom>
@@ -717,9 +793,107 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               >
                 Color Mode
               </Button>
+              <Button
+                variant={editTeamsModal.mode === "CUSTOM" ? "contained" : "outlined"}
+                onClick={() => setEditTeamsModal({ ...editTeamsModal, mode: "CUSTOM" })}
+              >
+                Custom Names
+              </Button>
             </Box>
 
-            {editTeamsModal.mode === "NUMBER" ? (
+            {teamsDialogError && (
+              <Alert severity="error" sx={{ mb: 2 }} onClose={() => setTeamsDialogError(null)}>
+                {teamsDialogError}
+              </Alert>
+            )}
+
+            {editTeamsModal.mode === "CUSTOM" ? (
+              <Box>
+                <Typography variant="body2" color="text.secondary" gutterBottom>
+                  Type a team name and press Add. Names are shown exactly as typed.
+                </Typography>
+                <Box sx={{ display: "flex", gap: 1, mb: 2 }}>
+                  <TextField
+                    autoFocus
+                    fullWidth
+                    size="small"
+                    label="Team name"
+                    value={customNameInput}
+                    onChange={(e) => setCustomNameInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomTeam();
+                      }
+                    }}
+                    inputProps={{ maxLength: CUSTOM_TEAM_NAME_MAX }}
+                    helperText={`${customNameInput.trim().length}/${CUSTOM_TEAM_NAME_MAX}`}
+                  />
+                  <Button
+                    variant="contained"
+                    onClick={handleAddCustomTeam}
+                    disabled={!customNameInput.trim()}
+                    sx={{ height: 40, flexShrink: 0 }}
+                  >
+                    Add
+                  </Button>
+                </Box>
+                {editTeamsModal.customTeams.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    No teams yet. Add at least 2.
+                  </Typography>
+                ) : (
+                  <Box
+                    component="ol"
+                    sx={{
+                      m: 0,
+                      p: 0,
+                      listStyle: "none",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 1,
+                      maxHeight: 320,
+                      overflowY: "auto",
+                    }}
+                  >
+                    {editTeamsModal.customTeams.map((team, index) => (
+                      <Box
+                        component="li"
+                        key={`${team.number ?? "new"}-${team.name}`}
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1,
+                          pl: 1.5,
+                          pr: 0.5,
+                          py: 0.5,
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "8px",
+                        }}
+                      >
+                        <Typography variant="body2" color="text.secondary" sx={{ minWidth: 24 }}>
+                          {index + 1}.
+                        </Typography>
+                        <Typography variant="body2" sx={{ flex: 1, fontWeight: 600, wordBreak: "break-word" }}>
+                          {team.name}
+                        </Typography>
+                        <IconButton
+                          size="small"
+                          aria-label={`Remove ${team.name}`}
+                          onClick={() => handleRemoveCustomTeam(index)}
+                        >
+                          <CloseIcon fontSize="small" />
+                        </IconButton>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+                  {editTeamsModal.customTeams.length} team
+                  {editTeamsModal.customTeams.length === 1 ? "" : "s"}
+                </Typography>
+              </Box>
+            ) : editTeamsModal.mode === "NUMBER" ? (
               <TextField
                 autoFocus
                 fullWidth

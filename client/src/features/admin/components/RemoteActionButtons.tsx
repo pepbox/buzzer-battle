@@ -26,6 +26,8 @@ interface RemoteActionButtonsProps {
   canPassToSecondTeam: boolean;
   hasFastestTeam: boolean;
   isAnswerShown?: boolean;
+  /** False before Start Game: the default state is "paused", but there is nothing to resume. */
+  gameStarted?: boolean;
   isLoading?: boolean;
   /** Current team's answer already marked (server game state); blocks re-marking. */
   answerMarked?: boolean;
@@ -51,6 +53,7 @@ const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
   canPassToSecondTeam,
   hasFastestTeam,
   isAnswerShown = false,
+  gameStarted = true,
   isLoading = false,
   answerMarked = false,
   lastAnswerWasWrong = false,
@@ -275,7 +278,7 @@ const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
         >
            Pause Game
         </Button>
-      ) : (
+      ) : gameStarted ? (
         <Button
           variant="contained"
           startIcon={
@@ -294,10 +297,10 @@ const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
         >
            Resume Game
         </Button>
-      )}
+      ) : null}
 
-      {/* Pass to Second Team Button - Only for buzzer battle flow */}
-      {!isSpinWheelMode && (gameStatus === "answering" || gameStatus === "idle") && (
+      {/* Pass to Second Team Button - Only for buzzer battle flow, while answering */}
+      {!isSpinWheelMode && gameStatus === "answering" && (
         <Button
           variant="contained"
           startIcon={
@@ -339,7 +342,9 @@ const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
       )}
 
       {/* Helper Text for Pass Button */}
-      {!isSpinWheelMode && gameStatus === "answering" && !canPassToSecondTeam && (
+      {!isSpinWheelMode &&
+        gameStatus === "answering" &&
+        (lastAnswerWasWrong ? !canPassToSecondTeam : canPassToSecondTeam) && (
         <Box
           sx={{
             padding: "8px",
@@ -350,8 +355,8 @@ const RemoteActionButtons: React.FC<RemoteActionButtonsProps> = ({
         >
           <span style={{ fontSize: "12px", color: "#64748B" }}>
             {lastAnswerWasWrong
-              ? "No second team available"
-              : "Mark answer first before passing"}
+              ? "No other buzzed team is left to answer"
+              : "Mark the answer before passing"}
           </span>
         </Box>
       )}

@@ -237,60 +237,6 @@ export const fetchBuzzerLeaderboard = async (
 };
 
 /**
- * Get buzzer leaderboard for a specific question (Admin)
- * GET /api/v1/buzzer/leaderboard/:questionId
- * Requires admin authentication
- */
-export const fetchBuzzerLeaderboardByQuestion = async (
-    req: Request,
-    res: Response,
-    next: NextFunction
-) => {
-    try {
-        const { questionId } = req.params;
-        const sessionId = req.user?.sessionId;
-
-        if (!sessionId) {
-            return next(new AppError("Session ID not found in token.", 401));
-        }
-
-        if (!isValidObjectId(questionId)) {
-            return next(new AppError("Invalid question ID.", 400));
-        }
-
-        // Fetch buzzer leaderboard for the specific question
-        const leaderboard = await buzzerQueueService.fetchBuzzerLeaderboard(
-            questionId,
-            sessionId
-        );
-
-        // Format the leaderboard data
-        const formattedLeaderboard = leaderboard.map((entry, index) => ({
-            rank: index + 1,
-            teamId: (entry.teamId as any)._id,
-            teamNumber: (entry.teamId as any).teamNumber,
-            teamName: (entry.teamId as any).teamName,
-            teamScore: (entry.teamId as any).teamScore,
-            timestamp: entry.timestamp.toString(),
-            reactionTimeMs: entry.reactionTimeMs,
-            pressedAt: entry.createdAt,
-        }));
-
-        res.status(200).json({
-            message: "Buzzer leaderboard fetched successfully.",
-            data: {
-                leaderboard: formattedLeaderboard,
-                totalTeams: formattedLeaderboard.length,
-                questionId,
-            },
-        });
-    } catch (error) {
-        console.error("Error fetching buzzer leaderboard:", error);
-        next(new AppError("Failed to fetch buzzer leaderboard.", 500));
-    }
-};
-
-/**
  * Get live buzzer statistics for current question (Admin)
  * GET /api/v1/buzzer/stats
  * Returns: fastest team, teams pressed count, teams remaining count

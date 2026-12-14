@@ -23,7 +23,7 @@ const DashboardPage: React.FC = () => {
   const { data: allQuestionsResponse } = useFetchQuestionBankQuery({
     sort: "newest",
     page: 1,
-    limit: 500,
+    limit: 100, // server maximum; CurrentQuestionsModal fills in the rest
   });
   const { data: foldersResponse } = useFetchQuestionFoldersQuery();
   const [UpdateTeam] = useUpdateTeamMutation();
@@ -194,6 +194,7 @@ const DashboardPage: React.FC = () => {
     totalTeams: data.data.session.numberOfTeams,
     teamMode: data.data.session.teamMode,
     colorTeams: data.data.session.colorTeams,
+    customTeams: data.data.session.customTeams,
     currentQuestion: data.data.statistics.currentQuestion,
     totalQuestions: data.data.statistics.totalQuestions,
     gameMode: sessionData?.data?.gameMode || (data.data.session as any)?.gameMode,

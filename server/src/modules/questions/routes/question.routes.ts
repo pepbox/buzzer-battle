@@ -11,7 +11,6 @@ import {
   renameFolder,
   sendQuestionResponse,
   updateQuestion,
-  uploadQuestionMedia,
   bulkCopyQuestions,
   bulkMoveQuestions,
   createQuestionMediaUploadUrl,
@@ -21,13 +20,8 @@ import {
   authenticateUser,
   authorizeRoles,
 } from "../../../middlewares/authMiddleware";
-import { uploadMiddleware } from "../../../services/fileUpload/middleware";
 import { requireSessionScope } from "../../gameState/utils/sessionScope";
 
-import {
-  ALLOWED_QUESTION_MEDIA_TYPES,
-  MAX_QUESTION_MEDIA_BYTES,
-} from "../mediaUpload";
 
 const router = express.Router();
 
@@ -100,20 +94,6 @@ router.post(
   completeQuestionMediaUpload,
 );
 
-// Legacy multipart upload through the API. On Cloud Run the request body is capped
-// at 32 MiB by the platform, so large files must use /upload-url instead.
-router.post(
-  "/upload",
-  authenticateUser,
-  authorizeRoles("ADMIN"),
-  uploadMiddleware.single("file", {
-    folder: "question-media",
-    maxFileSize: MAX_QUESTION_MEDIA_BYTES,
-    maxFiles: 1,
-    allowedMimeTypes: ALLOWED_QUESTION_MEDIA_TYPES,
-  }),
-  uploadQuestionMedia,
-);
 
 // Team routes
 router.get("/current", authenticateUser, fetchCurrentQuestion);
