@@ -2,6 +2,8 @@ import { Schema, model } from 'mongoose';
 import { ITeam } from '../types/interface';
 
 const TeamMemberSchema = new Schema({
+    // Unique per player (names may repeat within a team). Older members have none.
+    memberId: { type: String },
     name: { type: String, required: true },
     role: { type: String, enum: ['BUZZER_PERSON', 'TEAM_MEMBER'], required: true },
     joinedAt: { type: Date, required: true, default: Date.now }

@@ -11,6 +11,8 @@ export interface Team {
   sessionId: string;
   playerRole?: "BUZZER_PERSON" | "TEAM_MEMBER";
   playerName?: string;
+  /** This player's own id inside the team (player names may repeat). */
+  memberId?: string;
 }
 
 export interface CreateTeamRequest {

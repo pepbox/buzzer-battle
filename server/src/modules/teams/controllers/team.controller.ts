@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { NextFunction, Request, Response } from "express";
 import { ensureTeamCaptain, getPlayerRole } from "../captain";
 import AppError from "../../../utils/appError";
@@ -68,11 +69,14 @@ export const createTeam = async (
       return next(new AppError("That team doesn't exist in this session.", 400));
     }
 
+    // Players are identified by this id, not their name (names may repeat in a team).
+    const memberId = new Types.ObjectId().toString();
     const team = await teamService.createTeam({
       teamNumber,
       playerName,
       playerRole,
       sessionId,
+      memberId,
     });
 
     // Game already running and this team has no captain yet -> first joiner is captain.
@@ -80,9 +84,7 @@ export const createTeam = async (
       await ensureTeamCaptain(team);
     }
     const effectiveRole =
-      team.members.find(
-        (m) => m.name.trim().toLowerCase() === String(playerName).trim().toLowerCase(),
-      )?.role ?? playerRole;
+      team.members.find((m) => m.memberId === memberId)?.role ?? playerRole;
 
     // Generate JWT token including player details
     const accessToken = generateAccessToken({
@@ -91,6 +93,7 @@ export const createTeam = async (
       sessionId: team.session.toString(),
       playerRole: effectiveRole,
       playerName,
+      memberId,
     });
 
     // Set session-scoped cookie to avoid stale cross-session auto-login
@@ -132,6 +135,7 @@ export const createTeam = async (
           sessionId: team.session,
           playerRole: effectiveRole,
           playerName,
+          memberId,
         },
         accessToken,
       },
@@ -139,7 +143,6 @@ export const createTeam = async (
   } catch (error: any) {
     console.error("Error creating/joining team:", error);
     if (
-      error.message === "Player name already exists in this team" ||
       error.message === "Buzzer Person already exists in this team"
     ) {
       return next(new AppError(error.message, 409));
@@ -187,6 +190,7 @@ export const fetchTeam = async (
           // Read from the team record so auto-assigned captains are reflected.
           playerRole: await getPlayerRole(req.user),
           playerName: req.user?.playerName,
+          memberId: req.user?.memberId,
         },
       },
     });

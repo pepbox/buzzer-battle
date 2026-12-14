@@ -30,14 +30,24 @@ export const ensureTeamCaptain = async (team: ITeam): Promise<string | null> => 
   )[0];
 
   // Conditional update so two concurrent calls can't create two captains.
+  // Match by member id (names may repeat); older members without one by name.
+  const memberMatch = firstJoined.memberId
+    ? { memberId: firstJoined.memberId }
+    : { name: firstJoined.name };
   const result = await Team.updateOne(
     {
       _id: team._id,
       "members.role": { $ne: "BUZZER_PERSON" },
-      "members.name": firstJoined.name,
+      members: { $elemMatch: memberMatch },
     },
     { $set: { "members.$[m].role": "BUZZER_PERSON" } },
-    { arrayFilters: [{ "m.name": firstJoined.name }] },
+    {
+      arrayFilters: [
+        firstJoined.memberId
+          ? { "m.memberId": firstJoined.memberId }
+          : { "m.name": firstJoined.name, "m.memberId": { $exists: false } },
+      ],
+    },
   );
   if (result.modifiedCount === 0) return null;
 
@@ -46,11 +56,13 @@ export const ensureTeamCaptain = async (team: ITeam): Promise<string | null> => 
   SessionEmitters.toTeam(sessionId, String(team._id), Events.TEAM_ROLE_UPDATED, {
     teamId: String(team._id),
     captainName: firstJoined.name,
+    captainMemberId: firstJoined.memberId ?? null,
     autoAssigned: true,
   });
   SessionEmitters.toSessionAdmins(sessionId, Events.TEAM_ROLE_UPDATED, {
     teamId: String(team._id),
     captainName: firstJoined.name,
+    captainMemberId: firstJoined.memberId ?? null,
     autoAssigned: true,
   });
   return firstJoined.name;
@@ -69,12 +81,21 @@ export const ensureSessionCaptains = async (sessionId: Types.ObjectId | string) 
 export const getPlayerRole = async (user: {
   id: string;
   playerName?: string;
+  memberId?: string;
   playerRole?: "BUZZER_PERSON" | "TEAM_MEMBER";
 }): Promise<"BUZZER_PERSON" | "TEAM_MEMBER"> => {
-  if (!user.playerName) return user.playerRole ?? "TEAM_MEMBER";
+  if (!user.memberId && !user.playerName) return user.playerRole ?? "TEAM_MEMBER";
   const team = await Team.findById(user.id).select("members").lean();
   const captain = getCaptain(team as any);
-  return sameName(captain?.name, user.playerName) ? "BUZZER_PERSON" : "TEAM_MEMBER";
+  if (!captain) return "TEAM_MEMBER";
+  // Names may repeat within a team, so players are matched by member id.
+  if (user.memberId) {
+    return captain.memberId === user.memberId ? "BUZZER_PERSON" : "TEAM_MEMBER";
+  }
+  // Token from before member ids: only an equally old captain can match by name.
+  return !captain.memberId && sameName(captain.name, user.playerName)
+    ? "BUZZER_PERSON"
+    : "TEAM_MEMBER";
 };
 
 export const isTeamCaptain = async (user: Parameters<typeof getPlayerRole>[0]) =>

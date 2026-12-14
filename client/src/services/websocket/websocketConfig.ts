@@ -21,9 +21,9 @@ export const setupGlobalListeners = () => {
   if (globalListenersRegistered) return;
   globalListenersRegistered = true;
 
-  // On every successful RE-connect, refetch whatever may have changed while
-  // we were offline (events missed during the gap).
-  websocketService.onReconnect(() => {
+  // On every successful connect (first one included), refetch whatever may have
+  // changed while we were not yet / no longer in our rooms (events missed in the gap).
+  websocketService.onConnect(() => {
     store.dispatch(
       api.util.invalidateTags([
         "GameState",
@@ -183,10 +183,14 @@ export const setupGlobalListeners = () => {
       store.dispatch(adminApi.util.invalidateTags(["Team"]));
       const myTeam = store.getState().team?.team;
       if (!myTeam || String(myTeam._id) !== String(data?.teamId)) return;
+      // Match by member id (names may repeat in a team); older players by name.
       const isMe =
-        Boolean(myTeam.playerName && data?.captainName) &&
-        myTeam.playerName!.trim().toLowerCase() ===
-          String(data.captainName).trim().toLowerCase();
+        myTeam.memberId && data?.captainMemberId
+          ? String(myTeam.memberId) === String(data.captainMemberId)
+          : !data?.captainMemberId &&
+            Boolean(myTeam.playerName && data?.captainName) &&
+            myTeam.playerName!.trim().toLowerCase() ===
+              String(data.captainName).trim().toLowerCase();
       store.dispatch(
         setTeam({ ...myTeam, playerRole: isMe ? "BUZZER_PERSON" : "TEAM_MEMBER" }),
       );

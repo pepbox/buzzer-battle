@@ -36,15 +36,6 @@ export async function initializeSocket(server: HTTPServer): Promise<Server> {
     const user = (socket as any).user;
     const sessionId = user?.sessionId;
 
-    // Track presence and room membership in Redis. A Redis hiccup must not
-    // leave an unhandled rejection or keep the socket out of its rooms.
-    try {
-      await redisPresence.addSocket(socket.id, user);
-      await redisRooms.addSocketToSession(socket.id, user);
-    } catch (error) {
-      console.error(`Redis presence tracking failed for socket ${socket.id}:`, error);
-    }
-
     // Join Socket.IO session room (broadcasting — Redis adapter syncs across instances)
     socket.join(`session:${sessionId}`);
     console.log(`Socket ${socket.id} joined room: session:${sessionId}`);
@@ -87,6 +78,21 @@ export async function initializeSocket(server: HTTPServer): Promise<Server> {
         console.error(`Redis cleanup failed for socket ${socket.id}:`, error);
       }
     });
+
+    // Track presence and room membership in Redis. Done last, after the socket is
+    // in its rooms and its handlers are registered, so no event sent while Redis
+    // is busy is missed. A Redis hiccup must not leave an unhandled rejection.
+    try {
+      await redisPresence.addSocket(socket.id, user);
+      await redisRooms.addSocketToSession(socket.id, user);
+      // Disconnected while we were registering: undo, so no stale entry is left.
+      if (socket.disconnected) {
+        await redisPresence.removeSocket(socket.id);
+        await redisRooms.removeSocketFromSession(socket.id);
+      }
+    } catch (error) {
+      console.error(`Redis presence tracking failed for socket ${socket.id}:`, error);
+    }
   });
 
   ioInstance = io;

@@ -16,11 +16,14 @@ export default class TeamService {
     playerName,
     playerRole,
     sessionId,
+    memberId,
   }: {
     teamNumber: number;
     playerName: string;
     playerRole: "BUZZER_PERSON" | "TEAM_MEMBER";
     sessionId: Types.ObjectId | string;
+    /** Unique id for this player (several players in a team may share a name). */
+    memberId: string;
   }): Promise<ITeam> {
     // Check if team already exists in this session
     const query = Team.findOne({ teamNumber, session: sessionId });
@@ -30,6 +33,7 @@ export default class TeamService {
 
     let team = await query;
     const newMember = {
+      memberId,
       name: playerName,
       role: playerRole,
       joinedAt: new Date(),
@@ -41,14 +45,6 @@ export default class TeamService {
     }
 
     if (team) {
-      // Check duplicate name
-      const nameExists = team.members.some(
-        (m) => m.name.toLowerCase() === playerName.toLowerCase()
-      );
-      if (nameExists) {
-        throw new Error("Player name already exists in this team");
-      }
-
       // Check if buzzer person already exists if joining as buzzer person
       if (playerRole === "BUZZER_PERSON") {
         const hasBuzzerPerson = team.members.some(

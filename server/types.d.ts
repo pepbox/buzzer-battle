@@ -11,6 +11,7 @@ declare global {
         sessionId: string;
         playerRole?: 'BUZZER_PERSON' | 'TEAM_MEMBER';
         playerName?: string;
+        memberId?: string;
       };
     }
     namespace Multer {

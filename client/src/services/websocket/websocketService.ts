@@ -79,7 +79,6 @@ class SocketService {
     });
     socket.on("time-sync", this.handleTimeSyncReply);
 
-    let hasConnected = false;
 
     this.connectPromise = new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -101,17 +100,16 @@ class SocketService {
         this.handshakeRetries = 0;
         this.startTimeSync();
 
-        if (hasConnected) {
-          // Re-connect: refetch whatever may have changed while offline.
-          this.reconnectCallbacks.forEach((cb) => {
-            try {
-              cb();
-            } catch (error) {
-              console.error("Error in socket reconnect callback:", error);
-            }
-          });
-        }
-        hasConnected = true;
+        // Every connect, the first one included: refetch whatever changed before
+        // this socket was in its rooms (offline, or between the page's first fetch
+        // and this connect), since those events never reached us.
+        this.reconnectCallbacks.forEach((cb) => {
+          try {
+            cb();
+          } catch (error) {
+            console.error("Error in socket connect callback:", error);
+          }
+        });
         settle();
       });
 
@@ -284,8 +282,8 @@ class SocketService {
     if (set && set.size === 0) this.listeners.delete(event);
   }
 
-  /** Called on every successful re-connect (not the first connect of a socket). */
-  onReconnect(callback: () => void) {
+  /** Called on every successful connect, the first one included. */
+  onConnect(callback: () => void) {
     this.reconnectCallbacks.add(callback);
     return () => {
       this.reconnectCallbacks.delete(callback);
