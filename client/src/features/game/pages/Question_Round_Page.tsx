@@ -73,6 +73,12 @@ const QuestionRoundPage: React.FC = () => {
     (state: RootState) => state.gameState.gameState,
   );
 
+  // Game started but no question picked yet (Spin Wheel before the first turn):
+  // there is nothing to fetch, and the server would answer 404.
+  const hasNoQuestionYet =
+    gameState?.currentQuestionIndex !== undefined &&
+    gameState.currentQuestionIndex < 0;
+
   // Fetch current question
   const {
     data: questionData,
@@ -80,7 +86,7 @@ const QuestionRoundPage: React.FC = () => {
     isFetching,
     error,
     refetch: refetchCurrentQuestion,
-  } = useFetchCurrentQuestionQuery();
+  } = useFetchCurrentQuestionQuery(undefined, { skip: hasNoQuestionYet });
 
   const question = questionData?.data?.question;
   const currentQuestionIndex = questionData?.data?.currentQuestionIndex;
@@ -296,6 +302,25 @@ const QuestionRoundPage: React.FC = () => {
           />
         )}
       </>
+    );
+  }
+
+  if (hasNoQuestionYet) {
+    return (
+      <GameStatusScreen
+        {...(isSpinWheel
+          ? {
+              icon: "🎡",
+              title: "The game has started!",
+              subtitle: "Waiting for the host to pick a team...",
+            }
+          : {
+              icon: "🎮",
+              title: "The game has started!",
+              subtitle: "Waiting for the first question...",
+            })}
+        showSpinner
+      />
     );
   }
 
