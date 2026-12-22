@@ -3,20 +3,20 @@ import crypto from "crypto";
 /**
  * Question media uploads.
  *
- * Files go straight from the admin's browser to S3 through a presigned PUT URL,
+ * Files go straight from the admin's browser to Google Cloud Storage through a signed PUT URL,
  * so they never pass through the API host (Cloud Run caps request bodies at 32 MiB).
  *   1. POST /questions/upload-url       -> { uploadUrl, key }
  *   2. browser PUTs the file to uploadUrl (same Content-Type it asked for)
- *   3. POST /questions/upload-complete  -> server checks the object in S3, records it
+ *   3. POST /questions/upload-complete  -> server checks the object in the bucket, records it
  */
 
 /** Max size of one question media file. */
 export const MAX_QUESTION_MEDIA_BYTES = 100 * 1024 * 1024; // 100 MB
 
-/** S3 folder for question media. upload-complete only accepts keys under it. */
+/** Bucket folder for question media. upload-complete only accepts keys under it. */
 export const QUESTION_MEDIA_PREFIX = "question-media/";
 
-/** How long a presigned upload URL stays valid. */
+/** How long a signed upload URL stays valid. */
 export const QUESTION_MEDIA_URL_TTL_SECONDS = 15 * 60;
 
 export const ALLOWED_QUESTION_MEDIA_TYPES = [
@@ -52,7 +52,7 @@ export const mediaTypeForMime = (mimeType: string) =>
         : "file";
 
 /**
- * New S3 key for an upload. Only URL-safe characters, so the public URL needs no
+ * New object key for an upload. Only URL-safe characters, so the public URL needs no
  * encoding (original names like "2. Rumble Jumble_Song.mp4" contain spaces).
  */
 export const buildQuestionMediaKey = (originalName: string): string => {

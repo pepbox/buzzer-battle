@@ -410,7 +410,7 @@ const QuestionEditorDialog: React.FC<QuestionEditorDialogProps> = ({
     };
 
     try {
-      // 1. Ask the API for a presigned S3 URL. 2. PUT the file straight to S3
+      // 1. Ask the API for a signed upload URL. 2. PUT the file straight to the bucket
       // (never through the API, whose host caps request bodies at 32 MiB).
       // 3. Tell the API it's there; it verifies the object and returns the media item.
       const { data: uploadTarget } = await getUploadUrl({

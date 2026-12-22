@@ -30,12 +30,12 @@ import {
   mediaTypeForMime,
 } from "../mediaUpload";
 import {
-  deleteFromS3,
+  deleteFromStorage,
   generatePresignedPutUrl,
   getFileMetadata,
   getPublicUrl,
-} from "../../../services/fileUpload/s3Utils";
-import { s3Config } from "../../../services/fileUpload/config";
+} from "../../../services/fileUpload/gcsUtils";
+import { storageConfig } from "../../../services/fileUpload/config";
 
 const questionService = new QuestionService();
 const gameStateService = new GameStateService();
@@ -494,7 +494,7 @@ export const deleteQuestion = async (
 const MAX_MB = Math.round(MAX_QUESTION_MEDIA_BYTES / (1024 * 1024));
 
 /**
- * Step 1 of a direct-to-S3 upload: issue a presigned PUT URL.
+ * Step 1 of a direct-to-storage upload: issue a signed PUT URL.
  * POST /api/v1/questions/upload-url
  * Body: { fileName: string, mimeType: string, size: number }
  */
@@ -551,7 +551,7 @@ export const createQuestionMediaUploadUrl = async (
 };
 
 /**
- * Step 2 of a direct-to-S3 upload: confirm the object landed and record it.
+ * Step 2 of a direct-to-storage upload: confirm the object landed and record it.
  * POST /api/v1/questions/upload-complete
  * Body: { key: string, originalName: string }
  * Returns the same media shape as POST /questions/upload.
@@ -572,11 +572,11 @@ export const completeQuestionMediaUpload = async (
         ? originalName.trim().slice(0, 255)
         : key.slice(key.lastIndexOf("/") + 1);
 
-    let head: any;
+    let head: Awaited<ReturnType<typeof getFileMetadata>>;
     try {
       head = await getFileMetadata(key);
     } catch (error: any) {
-      if (error?.name === "NotFound" || error?.$metadata?.httpStatusCode === 404) {
+      if (error?.code === 404) {
         return next(
           new AppError("Uploaded file not found. Please upload it again.", 400),
         );
@@ -584,18 +584,18 @@ export const completeQuestionMediaUpload = async (
       throw error;
     }
 
-    const contentLength = Number(head?.ContentLength ?? 0);
-    const contentType = String(head?.ContentType ?? "");
+    const contentLength = head.size;
+    const contentType = head.contentType;
 
-    // A presigned PUT can't cap the size itself, so enforce it here.
+    // A signed PUT URL can't cap the size itself, so enforce it here.
     if (contentLength > MAX_QUESTION_MEDIA_BYTES) {
-      await deleteFromS3(key).catch(() => undefined);
+      await deleteFromStorage(key).catch(() => undefined);
       return next(
         new AppError(`File is too large. The maximum upload size is ${MAX_MB} MB.`, 413),
       );
     }
     if (!isAllowedQuestionMediaType(contentType)) {
-      await deleteFromS3(key).catch(() => undefined);
+      await deleteFromStorage(key).catch(() => undefined);
       return next(new AppError(`File type ${contentType || "(unknown)"} is not allowed.`, 400));
     }
 
@@ -606,8 +606,8 @@ export const completeQuestionMediaUpload = async (
       size: contentLength,
       mimetype: contentType,
       location,
-      bucket: s3Config.bucket,
-      etag: String(head?.ETag ?? "").replace(/"/g, ""),
+      bucket: storageConfig.bucket,
+      etag: head.etag,
     });
 
     res.status(201).json({

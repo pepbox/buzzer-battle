@@ -360,7 +360,7 @@ export const adminApi = api.injectEndpoints({
       invalidatesTags: ["Folder", "Question", "Session"],
     }),
 
-    // Direct browser -> S3 upload, step 1: get a presigned PUT URL.
+    // Direct browser -> storage upload, step 1: get a signed PUT URL.
     getQuestionMediaUploadUrl: builder.mutation<
       MediaUploadUrlResponse,
       { fileName: string; mimeType: string; size: number }
@@ -372,7 +372,7 @@ export const adminApi = api.injectEndpoints({
       }),
     }),
 
-    // Step 3 (after the browser PUTs the file to S3): record it, get the media item.
+    // Step 3 (after the browser PUTs the file to the bucket): record it, get the media item.
     completeQuestionMediaUpload: builder.mutation<
       UploadMediaResponse,
       { key: string; originalName: string }

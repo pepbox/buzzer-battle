@@ -1,13 +1,14 @@
 export { uploadMiddleware } from './middleware';
-export { 
-  uploadToS3, 
-  deleteFromS3, 
-  deleteMultipleFromS3,
+export {
+  uploadToStorage,
+  deleteFromStorage,
+  deleteMultipleFromStorage,
   generateSignedUrl,
   checkFileExists,
   getFileMetadata,
-  getPublicUrl
-} from './s3Utils';
+  getPublicUrl,
+  downloadFile
+} from './gcsUtils';
 export { 
   validateFile, 
   getFileExtension, 

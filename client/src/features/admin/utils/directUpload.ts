@@ -1,5 +1,5 @@
 /**
- * PUT a file straight to S3 through a presigned URL (bypasses the API host's
+ * PUT a file straight to the storage bucket through a signed URL (bypasses the API host's
  * request-size limit). Uses XHR rather than fetch so we get upload progress.
  *
  * `contentType` must be exactly the one the URL was signed with.

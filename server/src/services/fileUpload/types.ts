@@ -7,11 +7,9 @@ export interface FileUploadConfig {
   generateFileName?: (originalName: string) => string;
 }
 
-export interface S3Config {
+export interface StorageConfig {
   bucket: string;
-  region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  projectId?: string;
 }
 
 export interface UploadedFileInfo {

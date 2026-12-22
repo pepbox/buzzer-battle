@@ -1,17 +1,13 @@
 import multer from 'multer';
-import multerS3 from 'multer-s3';
 import { Request } from 'express';
-import { s3Client } from './s3Client';
-import { s3Config, defaultUploadConfig } from './config';
+import { defaultUploadConfig } from './config';
+import { gcsStorage } from './gcsStorageEngine';
 import { FileUploadConfig, UploadType, FieldConfig } from './types';
 import { validateFile, generateUniqueFileName } from './utils';
 
 class FileUploadMiddleware {
   private createStorage(config: FileUploadConfig) {
-    return multerS3({
-      s3: s3Client,
-      bucket: s3Config.bucket,
-      contentType: multerS3.AUTO_CONTENT_TYPE,
+    return gcsStorage({
       key: (req: Request, file: Express.Multer.File, cb) => {
         const folder = config.folder || defaultUploadConfig.folder;
         const fileName = config.generateFileName 

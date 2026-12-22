@@ -1,11 +1,9 @@
-import { S3Config, FileUploadConfig } from './types';
+import { StorageConfig, FileUploadConfig } from './types';
 
 
-export const s3Config: S3Config = {
-  bucket: process.env.AWS_S3_BUCKET_NAME || '',
-  region: process.env.AWS_REGION || 'ap-south-1',
-  accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
-  secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || '',
+export const storageConfig: StorageConfig = {
+  bucket: process.env.GCS_BUCKET_NAME || '',
+  projectId: process.env.GCP_PROJECT_ID || undefined,
 };
 
 export const defaultUploadConfig: FileUploadConfig = {

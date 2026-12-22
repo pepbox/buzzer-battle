@@ -80,7 +80,7 @@ router.delete(
   deleteQuestion,
 );
 
-// Direct browser -> S3 upload (preferred; works for files up to MAX_QUESTION_MEDIA_BYTES).
+// Direct browser -> storage upload (preferred; works for files up to MAX_QUESTION_MEDIA_BYTES).
 router.post(
   "/upload-url",
   authenticateUser,
