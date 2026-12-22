@@ -22,6 +22,9 @@ export enum Events {
   SECOND_CHANCE = "second-chance", // When 2nd team gets a chance
   SHOW_ANSWER = "show-answer", // When admin reveals current answer to all users
 
+  // Host's "Check Teams": server pings each player phone, which acknowledges
+  TEAM_CHECK = "team-check",
+
   // Session Events
   SESSION_UPDATE = "session-update", // Session settings changed
   SESSION_ENDED = "session-ended", // Super admin ended the session - log out all users

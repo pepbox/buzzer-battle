@@ -78,6 +78,11 @@ class SocketService {
       handlers.forEach((handler) => socket.on(event, handler));
     });
     socket.on("time-sync", this.handleTimeSyncReply);
+    // Host's "Check Teams": reply right away so the server knows this phone is reachable.
+    socket.on("team-check", (reply?: (data: { visible: boolean }) => void) => {
+      if (typeof reply !== "function") return;
+      reply({ visible: document.visibilityState === "visible" });
+    });
 
 
     this.connectPromise = new Promise<void>((resolve, reject) => {

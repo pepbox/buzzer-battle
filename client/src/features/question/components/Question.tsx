@@ -4,6 +4,7 @@ import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import coinImage from "../../../assets/questions/coin.webp";
 import collarImage from "../../../assets/questions/collor.webp";
 import SmartMedia from "../../../components/ui/SmartMedia";
+import HintCard from "./HintCard";
 
 export interface QuestionOption {
   optionId: string;
@@ -409,51 +410,7 @@ const Question: React.FC<QuestionProps> = ({
         {/* Verbal Answer Hint - Only show when options are hidden */}
 
         {/* Hint Section */}
-        {questionData.hint && (questionData.hint.text || questionData.hint.media?.length) && (
-          <Box
-            sx={{
-              width: "100%",
-              mt: 8,
-              p: 2,
-              borderRadius: "14px",
-              backgroundColor: "#FFF8E1",
-              // border: "0.8px solid #FFB300",
-              boxShadow: "0px 2px 8px rgba(0,0,0,0.05)",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: 1,
-            }}
-          >
-            <Typography
-              variant="subtitle2"
-              sx={{ color: "#B78103", fontWeight: 700, textTransform: "uppercase", display: "flex", alignItems: "center", gap: 0.5 }}
-            >
-              💡 Hint Revealed
-            </Typography>
-            {questionData.hint.text && (
-              <Typography variant="body2" sx={{ color: "#5D4037", textAlign: "left", width: "100%" }}>
-                {questionData.hint.text}
-              </Typography>
-            )}
-            {questionData.hint.media && questionData.hint.media.map((media, index) => (
-              <SmartMedia
-                key={`hint-media-${index}`}
-                media={media}
-                alt={media.name || `Hint media ${index + 1}`}
-                sx={{
-                  width: "100%",
-                  maxHeight: "180px",
-                  objectFit: "contain",
-                  borderRadius: "8px",
-                  mt: 1,
-                }}
-                audioSx={{ width: "100%", mt: 1 }}
-                iframeSx={{ minHeight: 180, mt: 1 }}
-              />
-            ))}
-          </Box>
-        )}
+        <HintCard hint={questionData.hint} sx={{ mt: 8 }} />
 
         {/* Options Section - Only show when showOptions is true */}
         {showOptions && (

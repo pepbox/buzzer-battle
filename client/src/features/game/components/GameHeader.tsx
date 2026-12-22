@@ -3,6 +3,7 @@ import { Box, Typography } from '@mui/material';
 import { useAppSelector } from '../../../app/hooks';
 import { RootState } from '../../../app/store';
 import { useFetchOverallLeaderboardQuery } from '../services/teamApi';
+import SessionBranding from '../../../components/ui/SessionBranding';
 import doubleCoin from "../../../assets/questions/double_coin.webp";
 import starImage from "../../../assets/questions/star.webp";
 
@@ -44,29 +45,15 @@ const GameHeader: React.FC = () => {
         boxShadow: "0px 2px 20px rgba(0,0,0,0.05)",
       }}
     >
-      {/* Session Branding (Top Right) */}
-      {(session?.companyLogo || session?.companyName) && (
-        <Box 
-          sx={{ 
-            display: "flex", 
-            justifyContent: "flex-end", 
-            alignItems: "center", 
-            px: "20px", 
-            pt: "12px",
-            pb: "4px",
-            gap: 1
-          }}
-        >
-          {session?.companyName && (
-            <Typography variant="body2" sx={{ fontWeight: "bold", color: "black", fontSize: "12px" }}>
-              {session.companyName}
-            </Typography>
-          )}
-          {session?.companyLogo && (
-            <Box component="img" src={session.companyLogo} alt="Company Logo" sx={{ height: "24px", objectFit: "contain", borderRadius: "4px" }} />
-          )}
-        </Box>
-      )}
+      {/* Session branding, centered */}
+      <Box sx={{ px: "20px", pt: "8px" }}>
+        <SessionBranding
+          variant="header"
+          companyName={session?.companyName}
+          companyLogo={session?.companyLogo}
+          loading={!session}
+        />
+      </Box>
 
       {/* Main Header Row */}
       <Box
@@ -74,7 +61,8 @@ const GameHeader: React.FC = () => {
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          padding: (session?.companyLogo || session?.companyName) ? "4px 20px 16px 20px" : "16px 20px",
+          padding: "8px 20px 12px 20px",
+          "@media (max-height: 640px)": { padding: "4px 20px 8px 20px" },
           color: "white",
         }}
       >

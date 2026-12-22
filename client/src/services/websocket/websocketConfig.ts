@@ -210,6 +210,15 @@ export const setupGlobalListeners = () => {
     "redux",
   );
 
+  // Session settings changed (e.g. branding): show the new values without a refresh
+  websocketService.addGlobalListener(
+    Events.SESSION_UPDATE,
+    () => {
+      store.dispatch(api.util.invalidateTags(["Session"]));
+    },
+    "redux",
+  );
+
   // Hint Revealed Event
   websocketService.addGlobalListener(
     Events.HINT_REVEALED,

@@ -65,8 +65,35 @@ export interface UpdateGameStateResponse {
   };
 }
 
+export type TeamCheckStatus =
+  | "ready"
+  | "slow"
+  | "away"
+  | "captain_offline"
+  | "offline"
+  | "not_joined";
+
+export interface TeamCheckResult {
+  teamNumber: number;
+  teamName: string | null;
+  status: TeamCheckStatus;
+  captainName: string | null;
+  captainPingMs: number | null;
+  membersOnline: number;
+  membersTotal: number;
+  offlineMembers: string[];
+}
+
 export const adminRemoteApi = api.injectEndpoints({
   endpoints: (builder) => ({
+    // Ping every player's phone; reports which teams can play (changes nothing)
+    checkTeams: builder.mutation<
+      { message: string; data: { teams: TeamCheckResult[] } },
+      void
+    >({
+      query: () => ({ url: "/game-state/check-teams", method: "POST" }),
+    }),
+
     // Unified game state update endpoint
     updateGameState: builder.mutation<
       UpdateGameStateResponse,
@@ -85,7 +112,7 @@ export const adminRemoteApi = api.injectEndpoints({
   }),
 });
 
-export const { useUpdateGameStateMutation } = adminRemoteApi;
+export const { useUpdateGameStateMutation, useCheckTeamsMutation } = adminRemoteApi;
 
 // Helper hooks for each action
 export const usePauseGame = () => {

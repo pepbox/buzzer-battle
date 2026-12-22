@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Box, Button } from "@mui/material";
+import { playSound, preloadSound } from "../../utils/soundEffects";
 
 export interface SpinWheelProps {
   segments: string[];
@@ -362,6 +363,15 @@ export const SpinWheel: React.FC<SpinWheelProps> = ({
   const easeOutCubic = (t: number): number => {
     return 1 - Math.pow(1 - t, 3);
   };
+
+  // Wheel sound: starts with the spin, stops when the wheel stops or leaves the screen.
+  useEffect(() => {
+    preloadSound("wheel");
+  }, []);
+  useEffect(() => {
+    if (!isSpinning) return;
+    return playSound("wheel");
+  }, [isSpinning]);
 
   const prevIsSpinningRef = useRef(false);
   const spinCompletedRef = useRef(false);

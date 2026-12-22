@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Box, Alert } from "@mui/material";
 import Question, { QuestionData } from "../../question/components/Question";
 import Buzzer from "../../../components/ui/Buzzer";
@@ -11,6 +11,7 @@ import Loader from "../../../components/ui/Loader";
 import { GameBackground } from "../../../components/ui/GameScreen";
 import Error from "../../../components/ui/Error";
 import { websocketService } from "../../../services/websocket/websocketService";
+import { playSound, preloadSound } from "../../../utils/soundEffects";
 import { Typography, Backdrop, CircularProgress, useTheme } from "@mui/material";
 
 // Admin-controlled buzzer round - no timer, admin clicks "Allow Top Team" to proceed
@@ -103,11 +104,20 @@ const BuzzerRound: React.FC = () => {
 
   const isBuzzerPerson = team?.playerRole !== "TEAM_MEMBER";
 
+  // Buzzer sound: only on this screen, and cut off as soon as the player leaves it.
+  const stopBuzzerSoundRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    preloadSound("buzzer");
+    return () => stopBuzzerSoundRef.current?.();
+  }, []);
+
   const handleBuzzerPress = async () => {
     if (buzzerPressed || !team || isPressing || isLocked || !isBuzzerPerson) return;
 
     setBuzzerPressed(true);
     setBuzzerError(null);
+    stopBuzzerSoundRef.current?.();
+    stopBuzzerSoundRef.current = playSound("buzzer");
 
     try {
       // Call API to press buzzer using synchronized time

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { ensureSessionCaptains } from "../../teams/captain";
+import { checkSessionTeams } from "../../teams/services/teamCheck";
 import { Types } from "mongoose";
 import AppError from "../../../utils/appError";
 import GameStateService from "../services/gameState.service";
@@ -1522,5 +1523,27 @@ export const fetchAvailableCategories = async (
   } catch (error: any) {
     console.error("Error fetching available categories:", error);
     next(new AppError("Failed to fetch available categories.", 500));
+  }
+};
+
+/**
+ * Ping every player's phone and report which teams can play (ADMIN only).
+ * POST /api/v1/game-state/check-teams
+ * Works at any time and never changes the game.
+ */
+export const checkTeams = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const teams = await checkSessionTeams(req.user.sessionId);
+    res.status(200).json({
+      message: "Teams checked successfully.",
+      data: { teams },
+    });
+  } catch (error) {
+    console.error("Error checking teams:", error);
+    next(new AppError("Couldn't check the teams. Please try again.", 500));
   }
 };

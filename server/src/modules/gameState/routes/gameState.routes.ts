@@ -4,6 +4,7 @@ import {
     updateGameStateUnified,
     markAnswer,
     fetchAvailableCategories,
+    checkTeams,
 } from '../controllers/gameState.controller';
 import { authenticateUser, authorizeRoles } from '../../../middlewares/authMiddleware';
 import { requireSessionScope } from '../utils/sessionScope';
@@ -23,5 +24,7 @@ router.patch('/', authenticateUser, requireSessionScope, authorizeRoles('ADMIN')
 // Mark answer as correct/wrong - Admin only (for verbal answer flow)
 router.post('/mark-answer', authenticateUser, requireSessionScope, authorizeRoles('ADMIN'), markAnswer);
 
+// Ping every player's phone and report which teams can play - Admin only
+router.post('/check-teams', authenticateUser, requireSessionScope, authorizeRoles('ADMIN'), checkTeams);
 
 export default router;

@@ -35,6 +35,7 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import { useNavigate, useParams } from "react-router-dom";
 import normalBg from "../../../assets/background/normal_bg.webp";
 import RemoteTeamInfo from "../components/RemoteTeamInfo";
+import RemoteTeamCheck from "../components/RemoteTeamCheck";
 import RemoteMarkButtons from "../components/RemoteMarkButtons";
 import RemoteQuestionVisibility, {
   QuestionVisibility,
@@ -1191,6 +1192,10 @@ const RemoteControl: React.FC = () => {
                 disabled={!previewQuestion}
               />
             </Box>
+            {/* Pre-game check only: gone once the game has started */}
+            {!gameStarted && (
+              <RemoteTeamCheck teamMode={sessionQueryData?.data?.teamMode} />
+            )}
           </Box>
 
           {/* Spin Wheel Available Categories & Controls */}

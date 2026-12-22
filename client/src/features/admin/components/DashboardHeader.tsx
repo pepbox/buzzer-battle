@@ -31,7 +31,6 @@ import QuizIcon from "@mui/icons-material/Quiz";
 import EditIcon from "@mui/icons-material/Edit";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import ListIcon from "@mui/icons-material/List";
-import BrandingWatermarkIcon from "@mui/icons-material/BrandingWatermark";
 import LockIcon from "@mui/icons-material/Lock";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
@@ -48,6 +47,8 @@ import { useAppDispatch, useAppSelector } from "../../../app/hooks";
 import { RootState } from "../../../app/store";
 import { clearAdmin } from "../services/adminSlice";
 import CurrentQuestionsModal from "./CurrentQuestionsModal";
+import { BrandLogo } from "../../../components/ui/SessionBranding";
+import { GAME_NAME } from "../../../utils/branding";
 import SessionBrandingModal from "./SessionBrandingModal";
 
 // Compact stat tile used in the header summary grid
@@ -381,12 +382,6 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       color: "primary",
     },
     {
-      label: "Session Branding",
-      icon: <BrandingWatermarkIcon />,
-      onClick: () => setBrandingModalOpen(true),
-      color: "primary",
-    },
-    {
       label: "Log Out",
       icon: <LogoutIcon />,
       onClick: handleLogout,
@@ -487,7 +482,7 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               gridTemplateColumns: {
                 xs: "1fr",
                 sm: "repeat(2, 1fr)",
-                md: "repeat(3, 1fr)",
+                lg: "repeat(4, 1fr)",
               },
               gap: 2,
               mb: 3,
@@ -572,6 +567,36 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
               </StatCard>
             )}
 
+            <StatCard
+              label="Session Branding"
+              icon={
+                <BrandLogo
+                  src={sessionData?.companyLogo}
+                  sx={{ width: 40, height: 40 }}
+                />
+              }
+              action={
+                <Tooltip title="Edit branding">
+                  <IconButton
+                    size="small"
+                    onClick={() => setBrandingModalOpen(true)}
+                    color="primary"
+                    aria-label="Edit branding"
+                  >
+                    <EditIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              }
+            >
+              <Typography
+                variant="h6"
+                fontWeight="bold"
+                noWrap
+                title={sessionData?.companyName || GAME_NAME}
+              >
+                {sessionData?.companyName || GAME_NAME}
+              </Typography>
+            </StatCard>
           </Box>
         )}
 

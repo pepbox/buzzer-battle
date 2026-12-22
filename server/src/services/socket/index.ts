@@ -36,6 +36,16 @@ export async function initializeSocket(server: HTTPServer): Promise<Server> {
     const user = (socket as any).user;
     const sessionId = user?.sessionId;
 
+    // Who this phone belongs to, readable from every server instance (Check Teams).
+    // Set before joining rooms, so a socket found in a room always has it.
+    if (user.role === "TEAM") {
+      socket.data = {
+        teamId: user.id,
+        memberId: user.memberId,
+        playerName: user.playerName,
+      };
+    }
+
     // Join Socket.IO session room (broadcasting — Redis adapter syncs across instances)
     socket.join(`session:${sessionId}`);
     console.log(`Socket ${socket.id} joined room: session:${sessionId}`);

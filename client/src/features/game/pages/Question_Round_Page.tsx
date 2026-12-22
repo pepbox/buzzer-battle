@@ -9,9 +9,11 @@ import Error from "../../../components/ui/Error";
 import { Box, Typography } from "@mui/material";
 import {
   GameBackground,
+  GameStatusMessage,
   GameStatusScreen,
 } from "../../../components/ui/GameScreen";
 import { NailedIt, CloseCall } from "../../question/components/StatusCard";
+import HintCard from "../../question/components/HintCard";
 import SpinPassPicker from "../components/SpinPassPicker";
 import { useFetchOverallLeaderboardQuery } from "../services/teamApi";
 import { useFetchSessionQuery } from "../../session/services/session.api";
@@ -455,11 +457,39 @@ const QuestionRoundPage: React.FC = () => {
       />
     );
   }
-  // No-buzzer and shown-to-all questions: everyone sees the question, read-only
+
+  const isBuzzerPerson = team?.playerRole === "BUZZER_PERSON";
+
+  // Buzzer Battle: the answering team already read the question on the buzzer screen,
+  // so it isn't shown again (unless the host shows it to all teams).
+  if (!isSpinWheel && !isNoBuzzerQuestion && !isShownToAll) {
+    const isWaitingForAnswer =
+      gameState?.gameStatus === "answering" && !gameState?.answerMarked;
+    return (
+      <GameBackground sx={{ gap: 2 }}>
+        <GameStatusMessage
+          {...(isWaitingForAnswer
+            ? {
+                icon: "🎤",
+                title: "Your team is answering!",
+                subtitle: "Say your answer out loud.",
+              }
+            : {
+                icon: "⏳",
+                title: "Waiting for the host...",
+                subtitle: "Your answer has been marked.",
+              })}
+        />
+        {isWaitingForAnswer && isBuzzerPerson && (
+          <HintCard hint={activeQuestion.hint} sx={{ maxWidth: 420 }} />
+        )}
+      </GameBackground>
+    );
+  }
+  // Spin wheel, no-buzzer and shown-to-all questions: the question is shown, read-only
   // (no options or answer input on this page; continue rendering below).
 
   // Convert question to QuestionData format
-  const isBuzzerPerson = team?.playerRole === "BUZZER_PERSON";
   const questionDataFormatted: QuestionData = {
     id: activeQuestion._id,
     isHiddenPlaceholder: isHiddenQuestion,

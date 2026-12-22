@@ -23,6 +23,8 @@ import {
 } from "../services/teamApi";
 import { setTeam } from "../services/teamSlice";
 import Loader from "../../../components/ui/Loader";
+import SessionBranding from "../../../components/ui/SessionBranding";
+import { GAME_NAME } from "../../../utils/branding";
 import { GameBackground } from "../../../components/ui/GameScreen";
 import ErrorLayout from "../../../components/ui/Error";
 import { useFetchSessionByIdQuery } from "../../session/services/session.api";
@@ -48,7 +50,7 @@ const LoginPage: React.FC = () => {
     { skip: !sessionId },
   );
 
-  const { data: sessionData } = useFetchSessionByIdQuery(
+  const { data: sessionData, isLoading: isSessionLoading } = useFetchSessionByIdQuery(
     sessionId || "",
     { skip: !sessionId },
   );
@@ -305,34 +307,6 @@ const LoginPage: React.FC = () => {
         position: "relative",
       }}
     >
-      {/* Session Branding (Top Right) */}
-      {(session?.companyLogo || session?.companyName) && (
-        <Box 
-          sx={{ 
-            position: "absolute",
-            top: 16,
-            right: 16,
-            display: "flex", 
-            alignItems: "center", 
-            backgroundColor: "rgba(255, 255, 255, 0.8)",
-            padding: "8px 12px",
-            borderRadius: "8px",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-            gap: 1,
-            zIndex: 10
-          }}
-        >
-          {session?.companyName && (
-            <Typography variant="body2" sx={{ fontWeight: "bold", color: "black", fontSize: "14px" }}>
-              {session.companyName}
-            </Typography>
-          )}
-          {session?.companyLogo && (
-            <Box component="img" src={session.companyLogo} alt="Company Logo" sx={{ height: "32px", objectFit: "contain", borderRadius: "4px" }} />
-          )}
-        </Box>
-      )}
-
       {/* Main Content */}
       <Box
         sx={{
@@ -345,18 +319,25 @@ const LoginPage: React.FC = () => {
           border: "1px solid rgba(255, 255, 255, 0.2)",
         }}
       >
+        <SessionBranding
+          variant="login"
+          companyName={session?.companyName}
+          companyLogo={session?.companyLogo}
+          loading={isSessionLoading}
+        />
         <Typography
           variant="h4"
           sx={{
+            mt: 1.5,
             textAlign: "center",
             color: theme.palette.primary.dark,
             marginBottom: 3,
             fontWeight: "bold",
           }}
         >
-          Welcome to the
+          Welcome to
           <br />
-          Buzzer Battle!
+          {GAME_NAME}!
         </Typography>
 
         <Box

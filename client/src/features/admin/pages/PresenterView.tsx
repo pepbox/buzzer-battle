@@ -18,9 +18,11 @@ import {
 } from "../../game/services/gameStateApi";
 import { setSessionId } from "../../session/services/sessionSlice";
 import PresenterGameView from "../components/PresenterGameView";
+import SessionBranding from "../../../components/ui/SessionBranding";
 import Loader from "../../../components/ui/Loader";
 import ErrorLayout from "../../../components/ui/Error";
 import { presenterAudio } from "../../../utils/presenterAudio";
+import { setSoundEffectsMuted } from "../../../utils/soundEffects";
 import { useFetchCurrentQuestionQuery } from "../../question/services/questions.api";
 import { usePresenterHideQuestion } from "../services/adminRemoteApi";
 
@@ -46,7 +48,7 @@ const presenterControlButtonSx = {
 const PresenterView: React.FC = () => {
   const { sessionId } = useParams<{ sessionId: string }>();
   const dispatch = useAppDispatch();
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => presenterAudio.isMutedState());
   const [showAudioPrompt, setShowAudioPrompt] = useState(true);
   // Right-side panel (leaderboard / buzzer queue). Remembered per browser.
   const [showSidePanel, setShowSidePanel] = useState<boolean>(() => {
@@ -153,6 +155,7 @@ const PresenterView: React.FC = () => {
     } else {
       presenterAudio.mute();
     }
+    setSoundEffectsMuted(!isMuted);
     setIsMuted(!isMuted);
   };
 
@@ -168,6 +171,7 @@ const PresenterView: React.FC = () => {
     <Box
       sx={{
         display: "flex",
+        flexDirection: "column",
         width: "100vw",
         height: "100vh",
         overflow: "hidden",
@@ -199,7 +203,7 @@ const PresenterView: React.FC = () => {
                 borderRadius: "20px",
                 backgroundColor: "rgba(0, 0, 0, 0.5)",
                 color: "#fff",
-                "& .MuiFormControlLabel-label": { fontSize: "0.85rem", fontWeight: 600 },
+                "& .MuiFormControlLabel-label, & .MuiFormControlLabel-label.Mui-disabled": { color: "#fff", fontSize: "0.85rem", fontWeight: 600 },
               }}
             />
           {presenterHideError && (
@@ -253,41 +257,32 @@ const PresenterView: React.FC = () => {
         </Tooltip>
       </Box>
 
-      {/* Session Branding (Top Right, left of mute button) */}
-      {(session?.data?.companyLogo || session?.data?.companyName) && (
-        <Box 
-          sx={{ 
-            position: "absolute",
-            top: 16,
-            right: 120,
-            display: "flex", 
-            alignItems: "center", 
-            backgroundColor: "rgba(0, 0, 0, 0.6)",
-            padding: "8px 12px",
-            borderRadius: "8px",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
-            gap: 1,
-            zIndex: 1000,
-            border: "1px solid #333"
-          }}
-        >
-          {session?.data?.companyName && (
-            <Box sx={{ fontWeight: "bold", color: "#fff", fontSize: "16px" }}>
-              {session.data.companyName}
-            </Box>
-          )}
-          {session?.data?.companyLogo && (
-            <Box component="img" src={session.data.companyLogo} alt="Company Logo" sx={{ height: "32px", objectFit: "contain", borderRadius: "4px" }} />
-          )}
-        </Box>
-      )}
+      {/* Session branding: its own strip, so it never covers the question or side panel.
+          Side padding keeps it clear of the "Hide question" switch and the controls. */}
+      <Box
+        sx={{
+          height: 72,
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          px: "200px",
+          backgroundColor: "#1a1a1a",
+          borderBottom: "2px solid #333",
+        }}
+      >
+        <SessionBranding
+          variant="presenter"
+          companyName={session?.data?.companyName}
+          companyLogo={session?.data?.companyLogo}
+        />
+      </Box>
 
       {/* Audio Unlock Prompt */}
       {showAudioPrompt && (
         <Box
           sx={{
             position: "absolute",
-            top: 70,
+            top: 142,
             right: 16,
             zIndex: 999,
             backgroundColor: "rgba(255, 215, 0, 0.95)",
@@ -308,6 +303,7 @@ const PresenterView: React.FC = () => {
         </Box>
       )}
 
+      <Box sx={{ display: "flex", flex: 1, minHeight: 0 }}>
       {/* Left Panel - Game View (70%, full width when side panel is hidden) */}
       <Box
         sx={{
@@ -590,6 +586,7 @@ const PresenterView: React.FC = () => {
             </Box>
           )}
         </Box>
+      </Box>
       </Box>
     </Box>
   );

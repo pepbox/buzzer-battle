@@ -16,6 +16,10 @@ import {
   useUpdateSessionMutation,
   useUploadSessionLogoMutation,
 } from "../../session/services/session.api";
+import { BrandLogo } from "../../../components/ui/SessionBranding";
+
+// Same list the server accepts.
+const LOGO_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
 interface SessionBrandingModalProps {
   open: boolean;
@@ -54,8 +58,8 @@ const SessionBrandingModal: React.FC<SessionBrandingModalProps> = ({
       const file = e.target.files[0];
       
       // Validate file type
-      if (!file.type.startsWith('image/')) {
-        setSnackbar({ open: true, message: "Please upload a valid image file.", severity: "error" });
+      if (!LOGO_TYPES.includes(file.type)) {
+        setSnackbar({ open: true, message: "Please choose a JPG, PNG, GIF or WebP image.", severity: "error" });
         return;
       }
       
@@ -68,6 +72,12 @@ const SessionBrandingModal: React.FC<SessionBrandingModalProps> = ({
       setSelectedFile(file);
       setPreviewUrl(URL.createObjectURL(file));
     }
+  };
+
+  const handleRemoveLogo = () => {
+    setSelectedFile(null);
+    setPreviewUrl("");
+    setCompanyLogoUrl("");
   };
 
   const handleSave = async () => {
@@ -122,25 +132,32 @@ const SessionBrandingModal: React.FC<SessionBrandingModalProps> = ({
                   <input
                     type="file"
                     hidden
-                    accept="image/*"
+                    accept={LOGO_TYPES.join(",")}
+                    // Lets the same file be picked again after removing it
+                    onClick={(e) => { e.currentTarget.value = ""; }}
                     onChange={handleFileChange}
                   />
                 </Button>
-                {selectedFile && <Typography variant="body2">{selectedFile.name}</Typography>}
+                {(previewUrl || companyLogoUrl) && (
+                  <Button color="error" onClick={handleRemoveLogo}>
+                    Remove Logo
+                  </Button>
+                )}
+                {selectedFile && <Typography variant="body2" noWrap>{selectedFile.name}</Typography>}
               </Box>
               
               {/* Logo Preview */}
-              {(previewUrl || companyLogoUrl) && (
-                <Box sx={{ mt: 2 }}>
-                  <Typography variant="caption" color="text.secondary">Preview:</Typography>
-                  <Box
-                    component="img"
-                    src={previewUrl || companyLogoUrl}
-                    alt="Company Logo Preview"
-                    sx={{ maxHeight: 100, maxWidth: "100%", objectFit: "contain", display: "block", mt: 1, borderRadius: 1, border: "1px solid #ddd", p: 1 }}
-                  />
-                </Box>
-              )}
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="caption" color="text.secondary">
+                  {previewUrl || companyLogoUrl
+                    ? "Preview:"
+                    : "No company logo: the Spotlight logo is shown."}
+                </Typography>
+                <BrandLogo
+                  src={previewUrl || companyLogoUrl}
+                  sx={{ maxHeight: 100, maxWidth: "100%", mt: 1, border: "1px solid #ddd", p: 1 }}
+                />
+              </Box>
             </Box>
           </Box>
         </DialogContent>
